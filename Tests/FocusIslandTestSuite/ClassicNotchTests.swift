@@ -54,8 +54,9 @@ extension TokenisleTestRunner {
                 }
 
                 // The drawn shape is centered on the cutout in every slot, so the reserved gap
-                // lands exactly on the hardware notch.
-                for slot in IslandSlotMode.allCases {
+                // lands exactly on the hardware notch. (The yield bubble, the one slot that moves
+                // aside on a classic notch, is covered in NotchYieldTests.)
+                for slot in IslandSlotMode.allCases where !slot.isNotchYieldBubble {
                     let drawn = DynamicIslandGeometry.collapsedDrawnSize(slotMode: slot, primarySize: size, presentationStyle: .legacyNotch, cutoutStyle: .notch)
                     let offsetX = DynamicIslandGeometry.collapsedOffsetX(slotMode: slot, presentationStyle: .legacyNotch, cutoutStyle: .notch)
                     let hit = DynamicIslandGeometry.activeHitRectInPanel(
@@ -77,9 +78,10 @@ extension TokenisleTestRunner {
                 }
             }
 
-            // 4. Hidden island wakes from the notch whatever the slot (no system island exists here).
+            // 4. Hidden island wakes from the notch whatever the slot (no system island exists here),
+            // except while a system activity is in the notch (yield bubble: see NotchYieldTests).
             let collapsed = geo.collapsedPrimarySize(presentationStyle: .legacyNotch, usageOnly: false)
-            for slot in IslandSlotMode.allCases {
+            for slot in IslandSlotMode.allCases where !slot.isNotchYieldBubble {
                 let wake = DynamicIslandGeometry.activeHitRectInPanel(
                     presentationStyle: .legacyNotch,
                     cutoutStyle: .notch,

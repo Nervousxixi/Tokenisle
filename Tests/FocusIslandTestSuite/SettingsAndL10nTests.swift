@@ -48,7 +48,7 @@ extension TokenisleTestRunner {
             check(abs(short.height - 260) < 0.01 && abs(short.maxY - 618) < 0.01, "expanded hit area follows the measured card height")
             check(DynamicIslandGeometry.clampedExpandedHeight(40) == 180 && DynamicIslandGeometry.clampedExpandedHeight(900) == 720, "card height is clamped to the canvas")
             check(DynamicIslandGeometry.clampedExpandedHeight(680) == 680, "a 5–6 platform dashboard (680pt) is no longer clipped")
-            check(DynamicIslandGeometry.expandedCardHeightRange == 180...720 && DynamicIslandGeometry.fixedCanvasSize == CGSize(width: 440, height: 780), "expanded height range and canvas size")
+            check(DynamicIslandGeometry.expandedCardHeightRange == 180...720 && DynamicIslandGeometry.fixedCanvasSize == CGSize(width: 520, height: 780), "expanded height range and canvas size")
             check(DynamicIslandGeometry.splitCardTopInset + DynamicIslandGeometry.expandedCardHeightRange.upperBound <= DynamicIslandGeometry.fixedCanvasSize.height, "the tallest card fits the canvas even when dropped below a system island")
         }
 

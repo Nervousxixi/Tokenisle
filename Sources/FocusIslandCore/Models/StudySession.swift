@@ -182,6 +182,8 @@ public struct TimerSettings: Codable, Equatable, Sendable {
     public var stopwatchCycleMinutes: Int
     public var soundEnabled: Bool
     public var notificationsEnabled: Bool
+    /// Keep the display awake while a Pomodoro focus block is running (off by default).
+    public var keepAwakeDuringFocus: Bool
     /// The quick lengths in their order, in seconds (see `normalizedFocusPresets`).
     public var focusPresetSeconds: [Int]
 
@@ -198,7 +200,8 @@ public struct TimerSettings: Codable, Equatable, Sendable {
         soundEnabled: Bool = true,
         notificationsEnabled: Bool = true,
         focusDurationSeconds: Int? = nil,
-        focusPresetSeconds: [Int] = TimerSettings.defaultFocusPresetSeconds
+        focusPresetSeconds: [Int] = TimerSettings.defaultFocusPresetSeconds,
+        keepAwakeDuringFocus: Bool = false
     ) {
         self.focusPresetSeconds = Self.normalizedFocusPresets(focusPresetSeconds)
         self.focusMinutes = focusMinutes
@@ -208,6 +211,7 @@ public struct TimerSettings: Codable, Equatable, Sendable {
         self.stopwatchCycleMinutes = stopwatchCycleMinutes
         self.soundEnabled = soundEnabled
         self.notificationsEnabled = notificationsEnabled
+        self.keepAwakeDuringFocus = keepAwakeDuringFocus
     }
 
     public init(from decoder: Decoder) throws {
@@ -221,6 +225,7 @@ public struct TimerSettings: Codable, Equatable, Sendable {
         stopwatchCycleMinutes = c.lenient(Int.self, forKey: .stopwatchCycleMinutes) ?? d.stopwatchCycleMinutes
         soundEnabled = c.lenient(Bool.self, forKey: .soundEnabled) ?? d.soundEnabled
         notificationsEnabled = c.lenient(Bool.self, forKey: .notificationsEnabled) ?? d.notificationsEnabled
+        keepAwakeDuringFocus = c.lenient(Bool.self, forKey: .keepAwakeDuringFocus) ?? d.keepAwakeDuringFocus
         // Missing in files written before presets could be changed: the defaults.
         focusPresetSeconds = Self.normalizedFocusPresets(c.lenient([Int].self, forKey: .focusPresetSeconds))
     }

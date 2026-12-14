@@ -387,7 +387,7 @@ extension TokenisleTestRunner {
             check(DynamicIslandGeometry.collapsedOffsetX(slotMode: .centerPrimary, primaryRightWing: DynamicIslandGeometry.primaryRightWing(usageOnly: true)) == 19, "usage-only pill is offset by its wider wing")
             check(DynamicIslandGeometry.cardTopInset(slotMode: .centerPrimary) == 2 && DynamicIslandGeometry.cardTopInset(slotMode: .rightSecondaryMusic) == 48 && DynamicIslandGeometry.cardTopInset(slotMode: .leftCompactPill) == 48, "cards drop under a system island, else start 2pt down")
             check(IslandSlotMode.allCases.allSatisfy { DynamicIslandGeometry.cardTopInset(slotMode: $0, presentationStyle: .legacyNotch) == 0 }, "classic notch cards start at the top edge")
-            check(IslandSlotMode.allCases.filter(\.isRightBubble) == [.rightSecondaryMusic, .rightSecondaryCamera], "only the two right-slot modes are bubbles")
+            check(IslandSlotMode.allCases.filter(\.isRightBubble) == [.rightSecondaryMusic, .rightSecondaryCamera, .rightYieldBubble], "only the right-slot modes (music, camera, notch-activity yield) are bubbles")
             let states: [IslandVisualState] = [.hidden, .collapsed, .completionAlert, .compact, .expanded]
             check(states.filter(\.isCard) == [.completionAlert, .compact, .expanded], "cards are the completion alert, compact and expanded states")
             for top: CGFloat in [0, 24, 32, 38] {

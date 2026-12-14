@@ -23,6 +23,18 @@ final class DynamicIslandViewModel: ObservableObject {
     @Published var expandedHeight: CGFloat = DynamicIslandGeometry.expandedCardSize.height
     @Published var compactSize: CGSize = DynamicIslandGeometry.compactCardSize(showTimer: true, showUsage: true)
     @Published var completionSize: CGSize = DynamicIslandGeometry.completionCardSize
+    /// Set by the panel only under `TOKENISLE_NOTCH_DIAG=1`: told where SwiftUI laid out the island
+    /// shell (canvas coordinates, offset included) whenever that frame changes.
+    var onIslandFrameChange: ((CGRect) -> Void)?
+}
+
+/// Frame of the island shell in the canvas, for the 055 diagnostics.
+private struct IslandFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
 }
 
 private struct DashboardHeightKey: PreferenceKey {
@@ -92,6 +104,7 @@ struct DynamicIslandContentView: View {
     @ObservedObject var timerStore: TimerStore
     @ObservedObject var themeManager: ThemeManager
     @ObservedObject var usageCoordinator: UsageCoordinator
+    @ObservedObject var keepAwake: KeepAwakeController
 
     let onTapCollapsed: () -> Void
     let onCollapse: () -> Void
@@ -121,6 +134,9 @@ struct DynamicIslandContentView: View {
         let isCard = vm.state.isCard
         let isHidden = (vm.state == .hidden)
         let isNotch = (vm.presentationStyle == .legacyNotch)
+        // The yield bubble (system notch activity on screen) is a round bubble on a classic notch
+        // too; cards never use that slot (the panel keeps the base slot while a card is open).
+        let drawsNotchShape = isNotch && !vm.slotMode.isNotchYieldBubble
         let fraction = timerStore.completedFraction
 
         let drawn = DynamicIslandGeometry.collapsedDrawnSize(
@@ -166,7 +182,7 @@ struct DynamicIslandContentView: View {
             if !isHidden {
                 ZStack(alignment: .top) {
                     // Single continuous pure-OLED black morphing shell
-                    if isNotch {
+                    if drawsNotchShape {
                         AppleNotchShape(topCornerRadius: notchTopRadius, bottomCornerRadius: notchBottomRadius)
                             .fill(Color.black)
                     } else {
@@ -176,7 +192,7 @@ struct DynamicIslandContentView: View {
 
                     // 1. Collapsed layer (Notch ears, center pill, right 33pt circle, or left compact pill)
                     Group {
-                        if isNotch {
+                        if drawsNotchShape {
                             legacyNotchCollapsedLayer(palette: palette, fraction: fraction)
                         } else {
                             collapsedLayer(palette: palette, fraction: fraction)
@@ -204,7 +220,8 @@ struct DynamicIslandContentView: View {
                         onOpenSettings: onOpenSettings,
                         onConnectPlatform: onConnectPlatform,
                         onCollapse: onCollapse,
-                        onOpenHistory: onOpenHistory
+                        onOpenHistory: onOpenHistory,
+                        keepAwake: keepAwake
                     )
                     // This view re-renders on every timer tick; the dashboard (mounted even while
                     // hidden) only re-renders when its own inputs or observed objects change.
@@ -253,20 +270,20 @@ struct DynamicIslandContentView: View {
                 }
                 .frame(width: targetSize.width, height: targetSize.height, alignment: .top)
                 .clipShape(
-                    isNotch
+                    drawsNotchShape
                         ? AnyShape(AppleNotchShape(topCornerRadius: notchTopRadius, bottomCornerRadius: notchBottomRadius))
                         : AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 )
                 // Outside the clip, so it can run just beyond the pill's edge.
                 .overlay {
-                    if isMusicStylePill && !isNotch {
+                    if isMusicStylePill && !drawsNotchShape {
                         outerProgressRing(fraction: fraction)
                             .opacity(isCard ? 0 : 1)
                     }
                 }
                 .overlay(
                     Group {
-                        if isNotch {
+                        if drawsNotchShape {
                             NotchPerimeterProgressShape(topCornerRadius: notchTopRadius, bottomCornerRadius: notchBottomRadius)
                                 .stroke(
                                     LinearGradient(
@@ -303,13 +320,43 @@ struct DynamicIslandContentView: View {
                     radius: isCard ? 14 : 0,
                     y: isCard ? 6 : 0
                 )
+                // Keep-awake cup beside the collapsed shape: it moves with the island (also into the
+                // yield bubble, where it sits on the right, away from the system activity).
+                .overlay(alignment: indicatorOnTrailing ? .trailing : .leading) {
+                    if keepAwake.isHolding {
+                        let shift = KeepAwakeIndicator.diameter + KeepAwakeIndicator.gap
+                        KeepAwakeIndicator(language: lang)
+                            .offset(x: indicatorOnTrailing ? shift : -shift)
+                            .opacity(isCard ? 0 : 1)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: keepAwake.isHolding)
                 .scaleEffect(collapsedScale)
                 .animation(.spring(duration: 0.22, bounce: 0.40), value: vm.quickPulse)
+                // Inside the offset and padding, so the reported frame is where the shell lands.
+                .background {
+                    if vm.onIslandFrameChange != nil {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: IslandFrameKey.self, value: proxy.frame(in: .global))
+                        }
+                    }
+                }
                 .offset(x: offsetX)
                 .padding(.top, topPad)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onPreferenceChange(IslandFrameKey.self) { frame in
+            guard frame != .zero else { return }
+            vm.onIslandFrameChange?(frame)
+        }
+    }
+
+    /// The right-hand bubble has a system island on its left, so its cup goes on the right;
+    /// every other shape (centre pill, classic notch, left pill, no-cutout pill) gets it on the left.
+    private var indicatorOnTrailing: Bool {
+        KeepAwakePolicy.indicatorOnTrailing(slotMode: vm.slotMode, presentationStyle: vm.presentationStyle, cutoutStyle: vm.cutoutStyle)
     }
 
     // MARK: - Collapsed (Legacy Notch)
@@ -885,9 +932,9 @@ struct DynamicIslandContentView: View {
                         timerStore.togglePlayPause()
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: timerStore.isRunning ? "pause.fill" : "play.fill")
+                            Image(systemName: timerStore.primaryAction.systemImage)
                                 .font(.system(size: 11.5, weight: .bold))
-                            Text(timerStore.isRunning ? t("暂停", "Pause") : t("开始", "Start"))
+                            Text(timerStore.primaryAction.title(language: lang))
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundStyle(.white)
@@ -930,6 +977,7 @@ struct DynamicIslandContentView: View {
                             timerStore.skipPhase()
                         }
                     }
+                    KeepAwakeCupButton(controller: keepAwake, look: .cardRound, accent: palette.accent.color, language: lang)
                     roundButton("chevron.down", help: t("打开完整面板", "Open full dashboard")) { onTapCollapsed() }
                 }
                 .padding(.top, 6)
@@ -1054,6 +1102,9 @@ struct DynamicIslandContentView: View {
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
+                        KeepAwakeCupButton(controller: keepAwake, look: .cardRound, accent: palette.accent.color, language: lang)
+                            .scaleEffect(26.0 / 32.0)
+                            .frame(width: 26, height: 26)
                     }
                     .padding(.top, 10)
                 }

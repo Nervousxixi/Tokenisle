@@ -137,7 +137,8 @@ extension DynamicIslandPanelController {
               currentHitRectInScreen().contains(point) else {
             return
         }
-        if islandVM.slotMode == .centerPrimary || islandVM.presentationStyle == .legacyNotch {
+        if islandVM.slotMode == .centerPrimary
+            || (islandVM.presentationStyle == .legacyNotch && !islandVM.slotMode.isNotchYieldBubble) {
             // No system island exists while we hold the center (and never on a classic notch,
             // whatever the slot says), so nothing of the system's can be covering us. Clicks over
             // the camera cutout are routed to the system's cutout shape rather than to this panel;

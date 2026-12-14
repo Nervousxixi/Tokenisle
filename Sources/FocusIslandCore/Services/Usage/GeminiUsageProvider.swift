@@ -15,17 +15,64 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
     /// injected JavaScript below.
     public static let messageHandlerName = "geminiUsageCaptured"
 
+    /// Second handler, for the interceptor's counters only (see `GeminiInterceptProbe`). A separate
+    /// name keeps them from ever being parsed as a usage reply; the sign-in sheet does not register
+    /// it, so there the script's post fails quietly inside its `try`.
+    public static let diagnosticsHandlerName = "geminiUsageDiagnostics"
+
+    /// Selector of the `<script>` elements the server streams Relay query results into
+    /// (read by Gemini's own `serverPreloads` consumer before it would send any request).
+    public static let relayPreloadSelector = #"script[type="application/json"][data-bg3-relay-preload]"#
+
+    /// The usage page is a Relay "islands" page: `UsagePageQuery` is a preloadable query whose result
+    /// the server streams into the HTML (`relayPreloadSelector` scripts and the
+    /// `window.__BG3_RELAY_PRELOAD__` queue). Gemini's Relay network layer consumes those first and
+    /// only calls `/_/BardChatUi/graphql/.../executeQuery` when the preload fails, so the fetch / XHR
+    /// hooks alone usually see nothing. The script therefore also reads the preload payloads once
+    /// the document is parsed (`DOMContentLoaded`) and again on `load`; only payloads that mention
+    /// the usage query are posted, exactly like a captured reply.
     public static let networkInterceptorJS: String = """
     (function() {
       if (window.__tokenisleInstalled) return;
       window.__tokenisleInstalled = true;
 
+      var diag = { candidates: 0, keywordHits: 0, paths: [], preloadScripts: 0, preloadGlobal: false, preloadPayloads: 0, preloadHits: 0 };
+
+      function report() {
+        try {
+          window.webkit.messageHandlers.\(GeminiUsageProvider.diagnosticsHandlerName).postMessage(diag);
+        } catch (e) {}
+      }
+
+      function isUsageText(text) {
+        return typeof text === 'string' && (text.includes('getUsageInfo') || text.includes('GXU_FIVE_HOURLY') || text.includes('GXU_WEEKLY'));
+      }
+
       function notifyIfUsage(text) {
         try {
-          if (typeof text === 'string' && (text.includes('getUsageInfo') || text.includes('GXU_FIVE_HOURLY') || text.includes('GXU_WEEKLY'))) {
+          if (isUsageText(text)) {
             window.webkit.messageHandlers.\(GeminiUsageProvider.messageHandlerName).postMessage(text);
+            return true;
           }
         } catch (e) {}
+        return false;
+      }
+
+      function isCandidateURL(url) {
+        return url.includes('executeQuery') || url.includes('BardChatUi') || url.includes('Usage');
+      }
+
+      function noteCandidate(url) {
+        diag.candidates += 1;
+        try {
+          var path = new URL(url, location.href).pathname.slice(0, 80);
+          if (diag.paths.length < 4 && diag.paths.indexOf(path) < 0) diag.paths.push(path);
+        } catch (e) {}
+        report();
+      }
+
+      function noteResponse(text) {
+        if (notifyIfUsage(text)) { diag.keywordHits += 1; report(); }
       }
 
       const origFetch = window.fetch;
@@ -33,8 +80,9 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
         const res = await origFetch.apply(this, args);
         try {
           const url = (typeof args[0] === 'string') ? args[0] : (args[0] && args[0].url) || '';
-          if (url.includes('executeQuery') || url.includes('BardChatUi') || url.includes('Usage')) {
-            res.clone().text().then(notifyIfUsage).catch(() => {});
+          if (isCandidateURL(url)) {
+            noteCandidate(url);
+            res.clone().text().then(noteResponse).catch(() => {});
           }
         } catch (e) {}
         return res;
@@ -49,13 +97,60 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
       XMLHttpRequest.prototype.send = function() {
         this.addEventListener('load', function() {
           try {
-            if (typeof this.responseText === 'string') {
-              notifyIfUsage(this.responseText);
+            const url = String(this.__lnUrl || '');
+            if (isCandidateURL(url)) noteCandidate(url);
+            if (this.responseType === 'json') {
+              if (this.response) noteResponse(JSON.stringify(this.response));
+            } else if (this.responseType === '' || this.responseType === 'text') {
+              noteResponse(this.responseText);
             }
           } catch (e) {}
         });
         return origSend.apply(this, arguments);
       };
+
+      // Server-preloaded Relay results: `{expected:[…], events:[{id, kind:'next', payload}|{id, kind:'chunk', chunk}|…]}`.
+      function preloadTexts() {
+        var out = [];
+        function take(obj, chunks) {
+          if (!obj || !Array.isArray(obj.events)) return;
+          obj.events.forEach(function(ev) {
+            if (!ev) return;
+            if (ev.kind === 'next' && ev.payload) out.push(JSON.stringify(ev.payload));
+            else if (ev.kind === 'chunk' && typeof ev.chunk === 'string') chunks[ev.id] = (chunks[ev.id] || '') + ev.chunk;
+          });
+        }
+        function flush(chunks) {
+          Object.keys(chunks).forEach(function(id) {
+            var s = chunks[id], i = s.indexOf('[');
+            out.push(i >= 0 && i <= 37 ? s.slice(i) : s);
+          });
+        }
+        try {
+          var g = window.__BG3_RELAY_PRELOAD__;
+          if (g && typeof g === 'object') { diag.preloadGlobal = true; var gc = {}; take(g, gc); flush(gc); }
+        } catch (e) {}
+        try {
+          var nodes = document.querySelectorAll('\(GeminiUsageProvider.relayPreloadSelector)');
+          diag.preloadScripts = nodes.length;
+          var dc = {};
+          nodes.forEach(function(el) { try { take(JSON.parse(el.textContent), dc); } catch (e) {} });
+          flush(dc);
+        } catch (e) {}
+        return out;
+      }
+
+      function scanPreloads() {
+        var texts = preloadTexts();
+        diag.preloadPayloads = texts.length;
+        var hits = 0;
+        texts.forEach(function(t) { if (notifyIfUsage(t)) hits += 1; });
+        diag.preloadHits = Math.max(diag.preloadHits, hits);
+        report();
+      }
+
+      document.addEventListener('DOMContentLoaded', scanPreloads);
+      window.addEventListener('load', scanPreloads);
     })();
     """
 
@@ -92,6 +187,8 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
     private var loadContinuation: CheckedContinuation<Void, Error>?
     private var loadTimeoutTask: Task<Void, Never>?
     private var capturedSnapshot: AIUsageSnapshot?
+    /// The main frame's latest interceptor counters for the running fetch (diagnostics only).
+    private var probe = GeminiInterceptProbe()
     /// Bumped per fetch, so a fetch that was overtaken by a newer one does not tear down the web
     /// view the newer one is using.
     private var fetchGeneration: Int = 0
@@ -109,6 +206,16 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
             if myGeneration == fetchGeneration { tearDown() }
         }
         capturedSnapshot = nil
+        probe = GeminiInterceptProbe()
+        let snapshot = await readUsagePage()
+        // One extra log line per fetch: how the interceptor fared, never page text or URLs' queries.
+        if myGeneration == fetchGeneration {
+            UsageDiagnostics.record(.gemini, Self.probeLogLine(probe, snapshot: snapshot))
+        }
+        return snapshot
+    }
+
+    private func readUsagePage() async -> AIUsageSnapshot {
         do {
             try await loadUsagePage()
             guard let wv = webView else {
@@ -167,6 +274,7 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
             let script = WKUserScript(source: Self.networkInterceptorJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)
             ucc.addUserScript(script)
             ucc.add(WeakScriptMessageHandler(target: self), name: Self.messageHandlerName)
+            ucc.add(WeakScriptMessageHandler(target: self), name: Self.diagnosticsHandlerName)
             config.userContentController = ucc
 
             let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 960, height: 700), configuration: config)
@@ -218,6 +326,7 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.messageHandlerName)
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.diagnosticsHandlerName)
         webView = nil
         host.tearDown()
         capturedSnapshot = nil
@@ -285,11 +394,13 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
 
         for pool in pools {
             let kind = (pool["poolType"] as? String) ?? (pool["id"] as? String) ?? (pool["type"] as? String) ?? ""
+            // Paid overage credits are not a usage window (the page shows them apart from 5h / weekly).
+            if kind.contains("OVERAGE") { continue }
             guard let rawPct = pool["percentageUsed"] as? Double ?? (pool["percentageUsed"] as? Int).map(Double.init) else {
                 continue
             }
             let normalized = rawPct <= 1.0 && rawPct > 0 ? rawPct * 100.0 : rawPct
-            let resetDate = (pool["windowRefreshesAt"] as? String).flatMap(DateParsing.parseISO8601)
+            let resetDate = resetDate(ofPool: pool)
 
             if kind.contains("FIVE_HOURLY") {
                 fiveHour = UsageWindow(label: "5h", usedPercent: normalized, resetsAt: resetDate)
@@ -312,6 +423,45 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
             updatedAt: now,
             sourceName: "Gemini Web"
         )
+    }
+
+    /// The page's own code reads `pool.gxu.windowRefreshesAt` (an ISO 8601 string); the top-level
+    /// `windowRefreshesAt` is only a fallback for older replies.
+    static func resetDate(ofPool pool: [String: Any]) -> Date? {
+        if let gxu = pool["gxu"] as? [String: Any],
+           let text = gxu["windowRefreshesAt"] as? String,
+           let date = DateParsing.parseISO8601(text) {
+            return date
+        }
+        return (pool["windowRefreshesAt"] as? String).flatMap(DateParsing.parseISO8601)
+    }
+
+    /// `probe … route=… resets=…` for `usage_diagnostics.log`. Paths only (no queries), counts only.
+    public nonisolated static func probeLogLine(_ probe: GeminiInterceptProbe, snapshot: AIUsageSnapshot) -> String {
+        let route: String
+        switch snapshot.state {
+        case .connected:
+            if snapshot.sourceName == "Gemini Page" {
+                route = "page"
+            } else if probe.preloadHits > 0 && probe.keywordHits == 0 {
+                route = "web(preload)"
+            } else if probe.keywordHits > 0 {
+                route = "web(network)"
+            } else {
+                route = "web"
+            }
+        case .needsAuth: route = "needsAuth"
+        case .error: route = "error"
+        case .loading: route = "loading"
+        }
+        var resets: [String] = []
+        if snapshot.state.isConnected {
+            for window in [snapshot.primaryWindow, snapshot.secondaryWindow].compactMap({ $0 }) where window.resetsAt != nil {
+                resets.append(window.label)
+            }
+        }
+        let paths = probe.paths.isEmpty ? "-" : probe.paths.joined(separator: ",")
+        return "probe received=\(probe.received ? "yes" : "no") candidates=\(probe.candidates) paths=\(paths) keywordHits=\(probe.keywordHits) preloadScripts=\(probe.preloadScripts) preloadGlobal=\(probe.preloadGlobal ? "yes" : "no") preloadPayloads=\(probe.preloadPayloads) preloadHits=\(probe.preloadHits) route=\(route) resets=\(resets.isEmpty ? "none" : resets.joined(separator: "+"))"
     }
 
     private static func collectPoolDicts(from node: Any, into result: inout [[String: Any]]) {
@@ -354,6 +504,13 @@ public final class GeminiUsageProvider: NSObject, WKNavigationDelegate {
 
 extension GeminiUsageProvider: WKScriptMessageHandler {
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == Self.diagnosticsHandlerName {
+            // Counters only; sub-frames run the same script and would overwrite the page's numbers.
+            if message.frameInfo.isMainFrame, let counted = GeminiInterceptProbe(messageBody: message.body) {
+                probe = counted
+            }
+            return
+        }
         guard message.name == Self.messageHandlerName,
               let body = message.body as? String,
               let data = body.data(using: .utf8),
@@ -373,5 +530,50 @@ public final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+/// What `networkInterceptorJS` saw on the usage page, posted on `diagnosticsHandlerName`: request
+/// counts, URL paths (no query strings) and preload counts. Never response text.
+public struct GeminiInterceptProbe: Equatable, Sendable {
+    /// False until the page's script reported at least once.
+    public var received = false
+    /// fetch / XHR requests whose URL passed the usage filter.
+    public var candidates = 0
+    /// Responses that mentioned the usage query and were posted.
+    public var keywordHits = 0
+    /// Up to 4 distinct candidate URL paths.
+    public var paths: [String] = []
+    /// `<script data-bg3-relay-preload>` elements found.
+    public var preloadScripts = 0
+    /// `window.__BG3_RELAY_PRELOAD__` was present.
+    public var preloadGlobal = false
+    /// Preload payloads read (one per `next` event or per chunked stream).
+    public var preloadPayloads = 0
+    /// Preload payloads that mentioned the usage query and were posted.
+    public var preloadHits = 0
+
+    public init() {}
+
+    /// Reads the script's counters; `nil` for anything that is not its dictionary. Paths are cut to
+    /// their part before `?` / `#` and to 80 characters, in case a page ever sends a full URL.
+    public init?(messageBody: Any) {
+        guard let dict = messageBody as? [String: Any] else { return nil }
+        func int(_ key: String) -> Int {
+            guard let n = dict[key] as? NSNumber else { return 0 }
+            return max(0, n.intValue)
+        }
+        received = true
+        candidates = int("candidates")
+        keywordHits = int("keywordHits")
+        preloadScripts = int("preloadScripts")
+        preloadPayloads = int("preloadPayloads")
+        preloadHits = int("preloadHits")
+        preloadGlobal = (dict["preloadGlobal"] as? Bool) ?? false
+        paths = ((dict["paths"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(4).map { raw in
+            let cut = raw.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? ""
+            let path = String(cut.prefix(80)).replacingOccurrences(of: " ", with: "%20")
+            return path.isEmpty ? "/" : path
+        }
     }
 }

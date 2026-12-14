@@ -15,6 +15,9 @@ final class AppCoordinator {
     let mediaMonitor = SystemMediaMonitor()
     let powerMonitor = PowerMonitor()
     let updateChecker = UpdateChecker()
+    /// The coffee cup and "keep awake during focus": one display-sleep assertion at most.
+    let keepAwake = KeepAwakeController()
+    private var keepAwakeObserver: AnyCancellable?
     private var updateTimer: Timer?
 
     private var menuBarController: MenuBarController?
@@ -59,6 +62,7 @@ final class AppCoordinator {
             themeManager: themeManager,
             usageCoordinator: usageCoordinator,
             mediaMonitor: mediaMonitor,
+            keepAwake: keepAwake,
             onOpenSettings: { [weak self] in self?.openSettings() },
             onConnectPlatform: { [weak self] platform in self?.connectPlatform(platform) },
             onOpenHistory: { [weak self] in self?.openHistory() }
@@ -77,6 +81,7 @@ final class AppCoordinator {
         // module is off; turning it back on resumes at once.
         syncUsagePolling(themeManager.surfaces)
 
+        startKeepAwakeSync()
         runLaunchArgumentHooks()
         syncGlobalHotkeys(themeManager.surfaces)
         mediaMonitor.slotOverride = themeManager.surfaces.islandSlotOverride
@@ -177,9 +182,27 @@ final class AppCoordinator {
         }
     }
 
+    /// The setting and the timer decide the automatic part; `KeepAwakeController` does the rest.
+    /// `@Published` delivers the new value before the property changes, so use what arrives.
+    private func startKeepAwakeSync() {
+        keepAwakeObserver = timerStore.$settings.map(\.keepAwakeDuringFocus).removeDuplicates()
+            .combineLatest(timerStore.$mode, timerStore.$phase, timerStore.$isRunning)
+            .map { auto, mode, phase, running in
+                (auto, KeepAwakePolicy.isFocusRunning(mode: mode, phase: phase, isRunning: running))
+            }
+            .removeDuplicates { $0 == $1 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] auto, focusRunning in
+                self?.keepAwake.update(autoDuringFocus: auto, focusRunning: focusRunning)
+            }
+    }
+
     func shutdown() {
         updateTimer?.invalidate()
         updateTimer = nil
+        keepAwakeObserver?.cancel()
+        keepAwakeObserver = nil
+        keepAwake.shutdown()
         timerStore.prepareForTermination()
         // Settings saves are debounced onto a background queue; write anything still pending now.
         themeManager.flushPendingSaves()

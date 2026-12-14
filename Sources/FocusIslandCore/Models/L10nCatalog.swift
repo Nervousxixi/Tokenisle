@@ -453,6 +453,7 @@ public enum L10nCatalog {
         "Reset Light Palette": Translations(ja: "ライト配色を初期化", fr: "Réinitialiser le thème clair", es: "Restablecer paleta clara", ko: "라이트 색상 초기화"),
         "Reset timer": Translations(ja: "タイマーをリセット", fr: "Réinitialiser le minuteur", es: "Reiniciar temporizador", ko: "타이머 초기화"),
         "Resets soon": Translations(ja: "まもなくリセット", fr: "Réinit. imminente", es: "Reinicio pronto", ko: "곧 초기화"),
+        "Resume": Translations(ja: "再開", fr: "Reprendre", es: "Reanudar", ko: "재개"),
         "Retry": Translations(ja: "再試行", fr: "Réessayer", es: "Reintentar", ko: "재시도"),
         "Right Edge": Translations(ja: "画面右端", fr: "Bord droit", es: "Borde derecho", ko: "화면 오른쪽"),
         "Right-Click": Translations(ja: "右クリック", fr: "Clic droit", es: "Clic derecho", ko: "우클릭"),
@@ -678,6 +679,13 @@ public enum L10nCatalog {
         "Read": Translations(ja: "読込", fr: "Lecture", es: "Lectura", ko: "읽기"),
         "Restore built-in rate": Translations(ja: "内蔵の単価に戻す", fr: "Rétablir le tarif intégré", es: "Restaurar la tarifa integrada", ko: "기본 단가로 되돌리기"),
         "1 request": Translations(ja: "1 回のリクエスト", fr: "1 requête", es: "1 solicitud", ko: "요청 1회"),
+        "Keep Display Awake During Focus": Translations(ja: "集中タイマー中は画面をスリープさせない", fr: "Garder l’écran allumé pendant le focus", es: "Mantener la pantalla encendida durante el enfoque", ko: "집중 중 화면 켜 두기"),
+        "While a focus session runs, the display won't go to sleep on its own; that stops when you pause, finish or take a break. The coffee cup on the island card turns this on or off by hand at any time.": Translations(ja: "集中タイマーの実行中は画面が自動でスリープしません。一時停止・終了・休憩に入ると元に戻ります。アイランドのカードにあるコーヒーカップでいつでも手動でオン／オフできます。", fr: "Pendant une session de focus, l’écran ne se met pas en veille de lui-même ; cela cesse dès que vous mettez en pause, terminez ou prenez une pause. La tasse de café de la carte de l’île l’active ou le désactive à la main à tout moment.", es: "Mientras corre una sesión de enfoque, la pantalla no se apaga sola; deja de hacerlo al pausar, terminar o tomar un descanso. La taza de café de la tarjeta de la isla lo activa o desactiva a mano en cualquier momento.", ko: "집중 타이머가 실행되는 동안 화면이 저절로 꺼지지 않습니다. 일시정지하거나 끝내거나 휴식에 들어가면 원래대로 돌아갑니다. 아일랜드 카드의 커피잔으로 언제든 직접 켜고 끌 수 있습니다."),
+        "Keep display awake": Translations(ja: "画面をスリープさせない", fr: "Garder l’écran allumé", es: "Mantener la pantalla encendida", ko: "화면 켜 두기"),
+        "Keep display awake: on (click to turn off)": Translations(ja: "画面スリープ防止：オン（クリックでオフ）", fr: "Écran toujours allumé : activé (cliquez pour désactiver)", es: "Pantalla siempre encendida: activado (clic para desactivar)", ko: "화면 켜 두기: 켜짐 (클릭해 끄기)"),
+        "Kept awake during focus (click to keep it on)": Translations(ja: "集中中のため自動でスリープ防止中（クリックで常にオン）", fr: "Allumé pendant le focus (cliquez pour le garder allumé)", es: "Encendida durante el enfoque (clic para mantenerla siempre)", ko: "집중 중이라 자동으로 켜 둠 (클릭해 계속 켜 두기)"),
+        "Display kept awake": Translations(ja: "画面スリープ防止中", fr: "Écran maintenu allumé", es: "Pantalla mantenida encendida", ko: "화면 켜 두는 중"),
+        "On": Translations(ja: "オン", fr: "Activé", es: "Activado", ko: "켜짐"),
         "Built-in rates are public API prices as of December 2026. Changes affect these estimates only; ↺ restores the built-in rate. Cache writes are the 5-minute rate; the 1-hour rate scales with it.": Translations(ja: "内蔵単価は 2026 年 12 月時点の公開 API 料金です。変更はこの推定にのみ反映され、↺ で内蔵単価に戻ります。キャッシュ書込は 5 分キャッシュの単価で、1 時間キャッシュは比例して換算します。", fr: "Les tarifs intégrés sont les prix API publics de décembre 2026. Les modifications ne touchent que ces estimations ; ↺ rétablit le tarif intégré. L'écriture cache est le tarif 5 minutes ; le tarif 1 heure suit la même proportion.", es: "Las tarifas integradas son precios públicos de API de diciembre de 2026. Los cambios solo afectan a estas estimaciones; ↺ restaura la tarifa integrada. La escritura de caché es la tarifa de 5 minutos; la de 1 hora se ajusta en proporción.", ko: "기본 단가는 2026년 12월 기준 공개 API 요금입니다. 변경은 이 추정치에만 반영되며, ↺로 기본 단가로 되돌립니다. 캐시 쓰기는 5분 캐시 단가이고, 1시간 캐시는 비율에 맞춰 환산합니다.")
     ]
 }

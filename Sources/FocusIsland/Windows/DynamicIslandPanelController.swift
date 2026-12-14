@@ -6,7 +6,7 @@ import TokenisleCore
 /// Owns the windows that make up the top-of-screen island.
 ///
 /// Window stack (all borderless, non-activating, on every Space, allowed over full-screen apps):
-/// - `panel`: a fixed 440×620 transparent canvas pinned to the top centre of the screen that draws
+/// - `panel`: a fixed 520×780 transparent canvas pinned to the top centre of the screen that draws
 ///   the island and its cards in SwiftUI. While collapsed it ignores the mouse entirely, so it never
 ///   blocks the menu bar or windows underneath.
 /// - `collapsedHitPanel`: a tiny invisible panel sized exactly to the collapsed pill / side bubble.
@@ -32,6 +32,7 @@ final class DynamicIslandPanelController: NSObject {
     let themeManager: ThemeManager
     let usageCoordinator: UsageCoordinator
     let mediaMonitor: SystemMediaMonitor
+    let keepAwake: KeepAwakeController
     let onOpenSettings: () -> Void
     let onConnectPlatform: (AIPlatform) -> Void
     let onOpenHistory: () -> Void
@@ -94,11 +95,24 @@ final class DynamicIslandPanelController: NSObject {
     /// clicks. Our own cards go above it.
     private let collapsedWindowLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
     let cardWindowLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-    /// A classic notch has no system island to yield to, so its drawn shape uses the top level
-    /// whatever the slot or slot override, the same as its hit panel (`syncCollapsedHitPanel`).
+    /// `TOKENISLE_YIELD_ABOVE_SYSTEM=1`: real-machine A/B switch for the yield bubble's level on a
+    /// pill-cutout display (see `IslandWindowLevelPolicy`).
+    let yieldBubbleAboveSystem = IslandWindowLevelPolicy.yieldBubbleAboveSystem(
+        environment: ProcessInfo.processInfo.environment
+    )
+    /// Levels of the collapsed canvas and hit panel for the current screen type and slot
+    /// (`IslandWindowLevelPolicy`, shared with the tests). A classic notch draws above the
+    /// system's layer-26 window in every slot, the yield bubble included.
+    var currentCollapsedLevels: IslandCollapsedLevels {
+        IslandWindowLevelPolicy.collapsedLevels(
+            presentationStyle: islandVM.presentationStyle,
+            slotMode: islandVM.slotMode,
+            slotOverride: mediaMonitor.slotOverride,
+            yieldBubbleAboveSystem: yieldBubbleAboveSystem
+        )
+    }
     var currentCollapsedVisualLevel: NSWindow.Level {
-        if islandVM.presentationStyle == .legacyNotch { return cardWindowLevel }
-        return mediaMonitor.slotOverride == .forceCenter ? cardWindowLevel : collapsedWindowLevel
+        NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + currentCollapsedLevels.canvasOffset)
     }
     static let systemIslandOwnerName = "MenuBarAgent"
     static let completionAutoDismissSeconds: TimeInterval = 20
@@ -108,6 +122,7 @@ final class DynamicIslandPanelController: NSObject {
         themeManager: ThemeManager,
         usageCoordinator: UsageCoordinator,
         mediaMonitor: SystemMediaMonitor,
+        keepAwake: KeepAwakeController,
         onOpenSettings: @escaping () -> Void,
         onConnectPlatform: @escaping (AIPlatform) -> Void,
         onOpenHistory: @escaping () -> Void = {}
@@ -116,6 +131,7 @@ final class DynamicIslandPanelController: NSObject {
         self.themeManager = themeManager
         self.usageCoordinator = usageCoordinator
         self.mediaMonitor = mediaMonitor
+        self.keepAwake = keepAwake
         self.onOpenSettings = onOpenSettings
         self.onConnectPlatform = onConnectPlatform
         self.onOpenHistory = onOpenHistory
@@ -148,6 +164,11 @@ final class DynamicIslandPanelController: NSObject {
     }
 
     private func setupFixedCanvasPanel() {
+        if mediaMonitor.notchDiagnosticsOn {
+            islandVM.onIslandFrameChange = { [weak self] frame in
+                self?.logIslandFrame(frame)
+            }
+        }
         let p = NonActivatingPanel(
             contentRect: NSRect(origin: .zero, size: fixedCanvasSize),
             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
@@ -186,6 +207,7 @@ final class DynamicIslandPanelController: NSObject {
             timerStore: timerStore,
             themeManager: themeManager,
             usageCoordinator: usageCoordinator,
+            keepAwake: keepAwake,
             onTapCollapsed: { [weak self] in self?.expand() },
             onCollapse: { [weak self] in self?.collapse() },
             onDismissCompletion: { [weak self] in self?.timerStore.dismissCompletionInfo() },
@@ -302,17 +324,25 @@ final class DynamicIslandPanelController: NSObject {
             }
             .store(in: &cancellables)
 
+        // No `receive(on:)`: the monitor publishes on the main actor, and a system notch activity
+        // should move the island in the same run loop turn as its signal. `@Published` delivers
+        // before the property changes, so the delivered value is used, not the property.
         mediaMonitor.$resolvedSlotMode
-            .receive(on: RunLoop.main)
             .sink { [weak self] mode in
+                self?.applySlotMode(mode)
+            }
+            .store(in: &cancellables)
+
+        // A card opening from the yield bubble takes the base slot; a card collapsing while a
+        // system notch activity is on screen goes to the yield bubble. Runs inside the caller's
+        // card animation, so the slot change rides the same spring.
+        islandVM.$state
+            .map(\.isCard)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] isCard in
                 guard let self else { return }
-                if self.islandVM.slotMode != mode {
-                    withAnimation(.spring(duration: 0.50, bounce: 0.14)) {
-                        self.islandVM.slotMode = mode
-                    }
-                    self.syncCollapsedHitPanel()
-                    self.updateMousePassThrough()
-                }
+                self.applySlotMode(self.mediaMonitor.resolvedSlotMode, isCard: isCard)
             }
             .store(in: &cancellables)
 
@@ -349,6 +379,88 @@ final class DynamicIslandPanelController: NSObject {
         }
         screenResyncWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
+    }
+
+    /// The slot the island should use for a monitor slot: an open card keeps the slot without the
+    /// notch-activity yield (it stays where it is; the user is using it) and the island moves to
+    /// the yield bubble when the card collapses.
+    func islandSlot(forMonitorSlot mode: IslandSlotMode, isCard: Bool) -> IslandSlotMode {
+        (isCard && mode.isNotchYieldBubble) ? mediaMonitor.baseSlotMode : mode
+    }
+
+    /// Moves the island to `mode` (from the monitor) with the slot spring, and logs the moment
+    /// for the notch diagnostics.
+    func applySlotMode(_ monitorMode: IslandSlotMode, isCard: Bool? = nil) {
+        let isCard = isCard ?? islandVM.state.isCard
+        let target = islandSlot(forMonitorSlot: monitorMode, isCard: isCard)
+        let previous = islandVM.slotMode
+        guard previous != target else { return }
+        if target.isNotchYieldBubble {
+            // A hover about to open the card from the centre would open it under the system HUD.
+            hoverExpandWorkItem?.cancel()
+        }
+        let logsYield = mediaMonitor.notchDiagnosticsOn && (previous.isNotchYieldBubble || target.isNotchYieldBubble)
+        if logsYield { logPanelState(phase: "before") }
+        withAnimation(.spring(duration: 0.50, bounce: 0.14)) {
+            islandVM.slotMode = target
+        }
+        mediaMonitor.noteSlotApplied(from: previous, to: target)
+        if !isCard {
+            panel?.level = currentCollapsedVisualLevel
+        }
+        syncCollapsedHitPanel()
+        updateMousePassThrough()
+        if logsYield {
+            logPanelState(phase: "after")
+            mediaMonitor.logOwnWindows(label: "after-slot \(target.rawValue)")
+            // Once the 0.5s spring has settled.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self else { return }
+                self.logPanelState(phase: "settled")
+                self.mediaMonitor.logOwnWindows(label: "settled \(self.islandVM.slotMode.rawValue)")
+            }
+        }
+    }
+
+    /// `TOKENISLE_NOTCH_DIAG=1` only: the canvas and hit panel frames, levels and visibility.
+    func logPanelState(phase: String) {
+        guard mediaMonitor.notchDiagnosticsOn, let panel else { return }
+        let hit = collapsedHitPanel
+        let line = NotchYieldPolicy.panelStateLine(
+            timestamp: NotchYieldPolicy.diagnosticTimestamp(Date()),
+            phase: phase,
+            slot: islandVM.slotMode,
+            panelFrame: panel.frame,
+            level: panel.level.rawValue,
+            isVisible: panel.isVisible,
+            alpha: Double(panel.alphaValue),
+            screenFrame: panel.screen?.frame ?? cachedPreferredScreenFrame,
+            hitFrame: hit?.frame,
+            hitLevel: hit?.level.rawValue,
+            hitVisible: hit?.isVisible ?? false
+        )
+        mediaMonitor.appendNotchDiagnostic(line)
+    }
+
+    /// `TOKENISLE_NOTCH_DIAG=1` only: where SwiftUI laid out the island (reported by the view
+    /// whenever that frame changes).
+    func logIslandFrame(_ canvasFrame: CGRect) {
+        guard mediaMonitor.notchDiagnosticsOn else { return }
+        let quartz = panel.map { p in
+            NotchYieldPolicy.quartzFrame(
+                ofCanvasRect: canvasFrame,
+                panelFrame: p.frame,
+                primaryScreenHeight: NSScreen.screens.first?.frame.height ?? p.frame.maxY
+            )
+        }
+        let line = NotchYieldPolicy.islandFrameLine(
+            timestamp: NotchYieldPolicy.diagnosticTimestamp(Date()),
+            slot: islandVM.slotMode,
+            state: "\(islandVM.state)",
+            canvasFrame: canvasFrame,
+            quartzFrame: quartz
+        )
+        mediaMonitor.appendNotchDiagnostic(line)
     }
 
     func desiredCollapsedState() -> IslandVisualState {
@@ -508,10 +620,10 @@ final class DynamicIslandPanelController: NSObject {
         collapse()
     }
 
-    /// Keeps the invisible collapsed hit panel exactly over the drawn pill/bubble, at the right
-    /// level, and hides it whenever a card is open or the island is off (the canvas then handles
-    /// clicks itself). The classic-notch style always uses the top level (+3) because there is no
-    /// system island to yield to there.
+    /// Keeps the invisible collapsed hit panel exactly over the drawn pill/bubble, at the level
+    /// `IslandWindowLevelPolicy` gives it (the same side of the system's layer 26 as what is
+    /// drawn wherever it matters, so nothing is visible but unclickable or the other way round),
+    /// and hides it whenever a card is open or the island is off (the canvas then handles clicks).
     func syncCollapsedHitPanel() {
         guard let hitPanel = collapsedHitPanel else { return }
         guard themeManager.surfaces.showDynamicIsland, !islandVM.state.isCard else {
@@ -523,10 +635,7 @@ final class DynamicIslandPanelController: NSObject {
             hitPanel.orderOut(nil)
             return
         }
-        let offset = (islandVM.presentationStyle == .legacyNotch)
-            ? 3
-            : DynamicIslandGeometry.collapsedHitLayerOffset(for: islandVM.slotMode)
-        let targetLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + offset)
+        let targetLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + currentCollapsedLevels.hitOffset)
         if hitPanel.level != targetLevel {
             hitPanel.level = targetLevel
         }

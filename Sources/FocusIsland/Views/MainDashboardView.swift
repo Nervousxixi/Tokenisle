@@ -24,6 +24,8 @@ struct MainDashboardView: View, @MainActor Equatable {
     var onDragEnded: (() -> Void)? = nil
     /// Opens the study history window; without it today's summary is plain text.
     var onOpenHistory: (() -> Void)? = nil
+    /// The coffee cup (keep the display awake); only the island passes one.
+    var keepAwake: KeepAwakeController? = nil
 
     @State private var showQuickColorPopover = false
     @Namespace private var modeSwitcherNamespace
@@ -47,6 +49,7 @@ struct MainDashboardView: View, @MainActor Equatable {
             && (lhs.onDragChanged == nil) == (rhs.onDragChanged == nil)
             && (lhs.onDragEnded == nil) == (rhs.onDragEnded == nil)
             && (lhs.onOpenHistory == nil) == (rhs.onOpenHistory == nil)
+            && lhs.keepAwake === rhs.keepAwake
     }
 
     private var isDark: Bool {
@@ -95,6 +98,14 @@ struct MainDashboardView: View, @MainActor Equatable {
             }
 
             HStack(spacing: 11) {
+                if let keepAwake {
+                    KeepAwakeCupButton(
+                        controller: keepAwake,
+                        look: .plainIcon(secondary: secondaryText),
+                        accent: themeManager.activePalette.accent.color,
+                        language: timerStore.preferredLanguage
+                    )
+                }
                 usageRefreshButton(size: 12.5)
                 Button(action: onOpenSettings) {
                     Image(systemName: "gearshape").font(.system(size: 13.5))
@@ -214,6 +225,15 @@ struct MainDashboardView: View, @MainActor Equatable {
                         headerActionPill {
                             usageRefreshButton(size: 13.5)
                         }
+                    }
+
+                    if let keepAwake {
+                        KeepAwakeCupButton(
+                            controller: keepAwake,
+                            look: .headerPill(isDark: isDark, secondary: secondaryText),
+                            accent: palette.accent.color,
+                            language: timerStore.preferredLanguage
+                        )
                     }
 
                     // Quick Color Customizer
@@ -459,9 +479,9 @@ private struct DashboardTimerControls: View {
                     timerStore.togglePlayPause()
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: timerStore.isRunning ? "pause.fill" : "play.fill")
+                        Image(systemName: timerStore.primaryAction.systemImage)
                             .font(.system(size: 13, weight: .bold))
-                        Text(timerStore.isRunning ? t("暂停", "Pause") : t("开始", "Start"))
+                        Text(timerStore.primaryAction.title(language: timerStore.preferredLanguage))
                             .font(.system(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(.white)

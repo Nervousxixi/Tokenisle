@@ -67,10 +67,18 @@ public enum IslandSlotMode: String, Codable, CaseIterable, Equatable, Sendable {
     case rightSecondaryCamera
     /// System owns both center and right: sit left.
     case leftCompactPill
+    /// The system shows its own activity in the notch (AirPods connecting, other notch HUDs,
+    /// see `NotchYieldReason`): a small bubble in the music bubble's place, close beside the
+    /// system island, on every display style (classic notch included: the music bubble's gap
+    /// from the notch shape), until the activity is over.
+    case rightYieldBubble
 
     public var isRightBubble: Bool {
-        self == .rightSecondaryMusic || self == .rightSecondaryCamera
+        self == .rightSecondaryMusic || self == .rightSecondaryCamera || self == .rightYieldBubble
     }
+
+    /// The bubble that makes way for a system notch activity.
+    public var isNotchYieldBubble: Bool { self == .rightYieldBubble }
 }
 
 public enum IslandSlotOverride: String, Codable, CaseIterable, Equatable, Sendable {
@@ -357,6 +365,19 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
     public static let leftCompactSize = CGSize(width: 58, height: 33)
     public static let leftCompactOffsetX: CGFloat = -103.75
 
+    /// Centre of the yield bubble on a classic notch, relative to the cutout centre. The music
+    /// bubble is not drawn on a classic notch, so this keeps its spacing instead: right edge of the
+    /// collapsed classic-notch shape (narrowest notch 184 / 2 + timer ear 44 + fillet 10 = 146pt),
+    /// plus the music bubble's gap to the system island (`nativeIslandGap`, 7.5pt), plus the
+    /// bubble radius (16.5pt) = 170pt. On pill-cutout and no-cutout screens the yield bubble uses
+    /// the music bubble's own offset (`rightBubbleMusicOffsetX`).
+    public static let notchYieldLegacyBubbleOffsetX: CGFloat =
+        legacyNotchMinCutoutWidth * 0.5 + legacyNotchEarWidthTimer + legacyNotchCollapsedTopFillet
+        + nativeIslandGap + rightBubbleDiameter * 0.5
+    /// On a classic notch the activity is flush with the top edge; the bubble sits 2.5pt below it
+    /// so it stays inside the 32–38pt menu bar.
+    public static let notchYieldBubbleLegacyTopInset: CGFloat = 2.5
+
     /// Cards drop from just under the system island when one is present. Centered, they start 2pt
     /// from the screen edge: the system's cutout shape (layer 26, under our cards) swells up to
     /// about 3pt from the edge when the pointer is over it, and a card starting lower lets that
@@ -405,13 +426,17 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         presentationStyle: IslandPresentationStyle = .floatingPill,
         cutoutStyle: CutoutStyle = .dynamicIsland
     ) -> CGSize {
+        // The yield bubble is the one slot every display style draws (see `.rightYieldBubble`).
+        if slotMode == .rightYieldBubble {
+            return CGSize(width: rightBubbleDiameter, height: rightBubbleDiameter)
+        }
         if presentationStyle == .legacyNotch || (cutoutStyle == .none && presentationStyle == .floatingPill) {
             return primarySize
         }
         switch slotMode {
         case .centerPrimary:
             return primarySize
-        case .rightSecondaryMusic, .rightSecondaryCamera:
+        case .rightSecondaryMusic, .rightSecondaryCamera, .rightYieldBubble:
             return CGSize(width: rightBubbleDiameter, height: rightBubbleDiameter)
         case .leftCompactPill:
             return leftCompactSize
@@ -425,12 +450,17 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         presentationStyle: IslandPresentationStyle = .floatingPill,
         cutoutStyle: CutoutStyle = .dynamicIsland
     ) -> CGFloat {
+        // The yield bubble sits exactly where the music bubble sits on a pill cutout, close beside
+        // the system island; a classic notch keeps the music bubble's gap from its own shape.
+        if slotMode == .rightYieldBubble {
+            return presentationStyle == .legacyNotch ? notchYieldLegacyBubbleOffsetX : rightBubbleMusicOffsetX
+        }
         if presentationStyle == .legacyNotch || (cutoutStyle == .none && presentationStyle == .floatingPill) {
             return 0
         }
         switch slotMode {
         case .centerPrimary: return primaryOffsetX(rightWing: primaryRightWing)
-        case .rightSecondaryMusic: return rightBubbleMusicOffsetX
+        case .rightSecondaryMusic, .rightYieldBubble: return rightBubbleMusicOffsetX
         case .rightSecondaryCamera: return rightBubbleCameraOffsetX
         case .leftCompactPill: return leftCompactOffsetX
         }
@@ -441,6 +471,10 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         presentationStyle: IslandPresentationStyle = .floatingPill,
         cutoutStyle: CutoutStyle = .dynamicIsland
     ) -> CGFloat {
+        if slotMode == .rightYieldBubble {
+            if presentationStyle == .legacyNotch { return notchYieldBubbleLegacyTopInset }
+            return cutoutStyle == .none ? noCutoutTopInset : secondaryTopInset
+        }
         if presentationStyle == .legacyNotch { return 0 }
         if cutoutStyle == .none { return noCutoutTopInset }
         return slotMode == .centerPrimary ? primaryPillTopInset : secondaryTopInset
@@ -463,7 +497,10 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
     }
 
     /// Size of the island's transparent canvas panel; large enough for the tallest card.
-    public static let fixedCanvasSize = CGSize(width: 440, height: 780)
+    /// 520pt wide (widened from 440 for an earlier, farther yield bubble). The yield bubble now
+    /// sits where the music bubble does (centre 89pt right of the cutout; 170pt on a classic
+    /// notch), so 440 would fit too; 520 is kept to avoid moving anything else.
+    public static let fixedCanvasSize = CGSize(width: 520, height: 780)
 
     /// Fixed transparent canvas rect used by the Dynamic Island NSPanel so it NEVER resizes during expand/collapse/split.
     public func fixedCanvasRect(
@@ -511,6 +548,8 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
                 height: baseSize.height
             )
         case .hidden:
+            // Hidden while a system activity is in the notch: nothing to wake from until it ends.
+            if slotMode == .rightYieldBubble { return .zero }
             if presentationStyle == .legacyNotch {
                 // A classic notch has no system island beside it, so the slot never matters: the
                 // hidden island always wakes from the notch. The rect stays inside the hardware
@@ -613,5 +652,67 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             return cutoutScreen
         }
         return NSScreen.main ?? screens.first
+    }
+}
+
+/// Window levels of the collapsed island, as offsets above `NSWindow.Level.mainMenu` (24).
+/// `canvasOffset` is the drawn canvas panel, `hitOffset` the invisible collapsed hit panel.
+public struct IslandCollapsedLevels: Equatable, Sendable {
+    public let canvasOffset: Int
+    public let hitOffset: Int
+
+    public init(canvasOffset: Int, hitOffset: Int) {
+        self.canvasOffset = canvasOffset
+        self.hitOffset = hitOffset
+    }
+}
+
+/// Screen type + slot → window levels of the collapsed island. One pure function shared by the
+/// panel and the tests, so the drawn canvas and its hit panel can never disagree by accident.
+///
+/// `MenuBarAgent` (the system) keeps a full-screen window at layer 26 (mainMenu + 2) and draws the
+/// system islands, the cutout mask and notch activities (AirPods connecting) inside it:
+/// - offset 1 (layer 25) is under that window: anything the system draws there covers us;
+/// - offset 3 (layer 27) is above it: we cover whatever the system draws there.
+public enum IslandWindowLevelPolicy {
+    /// Layer 25: under the system's layer-26 window.
+    public static let belowSystemOffset = 1
+    /// Layer 27: above the system's layer-26 window (also used by open cards).
+    public static let aboveSystemOffset = 3
+
+    /// `TOKENISLE_YIELD_ABOVE_SYSTEM=1` (also `true` / `yes` / `on`): an A/B switch for real-machine
+    /// tests on a pill-cutout display, putting the yield bubble above the system layer there too.
+    /// Off by default (the bubble stays under the system activity, like the Music bubble).
+    public static func yieldBubbleAboveSystem(environment: [String: String]) -> Bool {
+        let raw = (environment["TOKENISLE_YIELD_ABOVE_SYSTEM"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return raw == "1" || raw == "true" || raw == "yes" || raw == "on"
+    }
+
+    /// - Classic notch (`.legacyNotch`): always above the system layer, the yield bubble included.
+    ///   The centre shape has always used layer 27 there; the yield bubble used layer 25 in 054.
+    /// - Pill cutout / no cutout (`.floatingPill`):
+    ///   - yield bubble: under the system layer (it sits beside a system notch activity, like the
+    ///     Music bubble), unless `yieldBubbleAboveSystem`;
+    ///   - other slots: canvas under the system layer unless the slot override is "always centre";
+    ///     hit panel above it in the centre slot (taps over the cutout must reach us) and under it
+    ///     beside a system island (`DynamicIslandGeometry.collapsedHitLayerOffset`).
+    public static func collapsedLevels(
+        presentationStyle: IslandPresentationStyle,
+        slotMode: IslandSlotMode,
+        slotOverride: IslandSlotOverride,
+        yieldBubbleAboveSystem: Bool = false
+    ) -> IslandCollapsedLevels {
+        if presentationStyle == .legacyNotch {
+            return IslandCollapsedLevels(canvasOffset: aboveSystemOffset, hitOffset: aboveSystemOffset)
+        }
+        if slotMode.isNotchYieldBubble {
+            let offset = yieldBubbleAboveSystem ? aboveSystemOffset : belowSystemOffset
+            return IslandCollapsedLevels(canvasOffset: offset, hitOffset: offset)
+        }
+        let canvas = slotOverride == .forceCenter ? aboveSystemOffset : belowSystemOffset
+        return IslandCollapsedLevels(
+            canvasOffset: canvas,
+            hitOffset: DynamicIslandGeometry.collapsedHitLayerOffset(for: slotMode)
+        )
     }
 }

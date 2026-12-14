@@ -191,6 +191,16 @@ struct TimerSettingsPage: View, SettingsPageSupport {
                 )
             }
             .disabled(!timerOn)
+
+            Section {
+                Toggle(t("专注计时时自动常亮", "Keep Display Awake During Focus"), isOn: timerSetting(\.keepAwakeDuringFocus))
+            } footer: {
+                footnote(t(
+                    "专注计时进行时屏幕不会自动熄灭；暂停、结束或进入休息后恢复正常。岛卡片上的咖啡杯可以随时手动开关常亮。",
+                    "While a focus session runs, the display won't go to sleep on its own; that stops when you pause, finish or take a break. The coffee cup on the island card turns this on or off by hand at any time."
+                ))
+            }
+            .disabled(!timerOn)
         }
         .formStyle(.grouped)
         .onReceive(timerStore.$settings.removeDuplicates()) { latest in

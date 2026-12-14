@@ -23,7 +23,8 @@ extension DynamicIslandPanelController {
         func t(_ zh: String, _ english: String) -> String { L10n.t(zh, english, language: lang) }
 
         if themeManager.surfaces.showTimerModule {
-            add(timerStore.isRunning ? t("暂停", "Pause") : t("开始", "Start"), timerStore.isRunning ? "pause.fill" : "play.fill") { [weak self] in
+            let action = timerStore.primaryAction
+            add(action.title(language: lang), action.systemImage) { [weak self] in
                 self?.timerStore.togglePlayPause()
             }
             add(timerStore.mode == .pomodoro ? t("跳到下一阶段", "Skip to Next Phase") : t("完成并记录本段", "Finish & Log Session"), "forward.end.fill") { [weak self] in
