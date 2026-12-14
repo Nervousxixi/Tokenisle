@@ -2,11 +2,6 @@ import Foundation
 import CryptoKit
 import AppKit
 
-// Optional build flag: this whole file is compiled only when `TOKENISLE_GROKBOT` is defined
-// (`TOKENISLE_GROKBOT=1` at build time, see docs/BUILDING.md). Without it the app contains no
-// Grok Bot code, makes no requests to these endpoints and never touches this keychain item.
-#if TOKENISLE_GROKBOT
-
 /// The "Grok Bot" platform. Signs in with a browser PKCE flow against cursor.com, keeps the
 /// resulting tokens in the login keychain (via `KeychainHelper`), and reads usage from the
 /// api2.cursor.sh dashboard RPC. These endpoints are not documented public APIs.
@@ -262,5 +257,3 @@ public final class GrokBotUsageProvider: @unchecked Sendable {
         }
     }
 }
-
-#endif // TOKENISLE_GROKBOT

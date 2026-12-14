@@ -19,6 +19,7 @@ struct IslandSettingsPage: View, SettingsPageSupport {
     }
 
     @State private var detectedStyle = IslandSettingsPage.cachedDetectedStyle
+    @State private var hasScreenRecordingPermission = MenuBarAgentPixelMonitor.hasScreenRecordingPermission()
 
     private var completionPreviewEnabled: Bool {
         themeManager.surfaces.completionPreviewEnabled
@@ -63,6 +64,60 @@ struct IslandSettingsPage: View, SettingsPageSupport {
                     titled(t("位置", "Position"), .islandCoexistence)
                 }
                 .disabled(!surfaces.islandSlotControlEnabled(detectedStyle: detectedStyle))
+
+                Toggle(
+                    t("增强实时活动避让（识别 iPhone 通话与实时活动）", "Enhanced Live Activity Avoidance (iPhone Calls & Live Activities)"),
+                    isOn: Binding(
+                        get: { themeManager.surfaces.enhancedLiveActivityDetection },
+                        set: { enabled in
+                            themeManager.surfaces.enhancedLiveActivityDetection = enabled
+                            if enabled {
+                                hasScreenRecordingPermission = MenuBarAgentPixelMonitor.hasScreenRecordingPermission()
+                                if !hasScreenRecordingPermission {
+                                    MenuBarAgentPixelMonitor.requestScreenRecordingPermission()
+                                    hasScreenRecordingPermission = MenuBarAgentPixelMonitor.hasScreenRecordingPermission()
+                                }
+                            }
+                        }
+                    )
+                )
+                .disabled(!surfaces.enhancedLiveActivityControlEnabled)
+
+                if surfaces.enhancedLiveActivityDetection {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: hasScreenRecordingPermission ? "checkmark.circle.fill" : "exclamationmark.shield.fill")
+                                .foregroundStyle(hasScreenRecordingPermission ? Color.green : Color.orange)
+                                .font(.system(size: 12))
+                            Text(
+                                hasScreenRecordingPermission
+                                    ? t("已授予屏幕录制权限（仅扫描顶部系统灵动岛轮廓，不采集其他窗口）", "Screen Recording granted (scans only the top system island outline; no other windows are captured).")
+                                    : t("需要「屏幕录制」权限才能识别 iPhone 实时活动", "Screen Recording permission is required to detect iPhone Live Activities")
+                            )
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        }
+
+                        if !hasScreenRecordingPermission {
+                            HStack(spacing: 8) {
+                                Button(t("请求权限", "Authorize")) {
+                                    MenuBarAgentPixelMonitor.requestScreenRecordingPermission()
+                                    hasScreenRecordingPermission = MenuBarAgentPixelMonitor.hasScreenRecordingPermission()
+                                }
+                                .controlSize(.small)
+
+                                Button(t("打开系统设置", "System Settings")) {
+                                    MenuBarAgentPixelMonitor.openScreenRecordingSettings()
+                                }
+                                .controlSize(.small)
+                            }
+                            Text(t("在系统设置勾选后，如仍显示未授权请重启 Tokenisle。", "After enabling in System Settings, relaunch Tokenisle if it still shows unauthorized."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
             } header: {
                 Text(t("位置与共存", "Position & Coexistence"))
             } footer: {
@@ -160,6 +215,12 @@ struct IslandSettingsPage: View, SettingsPageSupport {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            hasScreenRecordingPermission = MenuBarAgentPixelMonitor.hasScreenRecordingPermission()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            hasScreenRecordingPermission = MenuBarAgentPixelMonitor.hasScreenRecordingPermission()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             Self.refreshDetectedStyle()
             detectedStyle = Self.cachedDetectedStyle

@@ -25,13 +25,9 @@ struct UsageSettingsPage: View, SettingsPageSupport {
         themeManager.surfaces.refreshIntervalOptions
     }
 
-    /// Grok Bot's browser sign-in is waiting (always false without the `TOKENISLE_GROKBOT` build flag).
+    /// Grok Bot's browser sign-in is waiting.
     private func isGrokBotAuthPending(_ platform: AIPlatform) -> Bool {
-        #if TOKENISLE_GROKBOT
-        return platform == .grokBot && usageCoordinator.isGrokAuthInProgress
-        #else
-        return false
-        #endif
+        platform == .grokBot && usageCoordinator.isGrokAuthInProgress
     }
 
     /// The Disconnect button. Gemini / Muse / Grok Bot sign out for real; the platforms that only
@@ -44,10 +40,8 @@ struct UsageSettingsPage: View, SettingsPageSupport {
             Task { await usageCoordinator.disconnectGemini() }
         case .muse:
             Task { await usageCoordinator.disconnectMuse() }
-        #if TOKENISLE_GROKBOT
         case .grokBot:
             usageCoordinator.disconnectGrokBot()
-        #endif
         case .claude, .antigravity, .chatgpt:
             themeManager.surfaces.setPlatformDisconnected(true, for: platform)
         }
@@ -110,10 +104,8 @@ struct UsageSettingsPage: View, SettingsPageSupport {
                     platformActionHint[.chatgpt] = .chatgptNotSignedIn
                 }
             }
-        #if TOKENISLE_GROKBOT
         case .grokBot:
             onConnectPlatform(platform)
-        #endif
         }
     }
 
@@ -175,7 +167,6 @@ struct UsageSettingsPage: View, SettingsPageSupport {
                                 // Switched off: no Connect / Refresh / Disconnect until it is back on.
                                 EmptyView()
                             } else if isGrokPending {
-                                #if TOKENISLE_GROKBOT
                                 ProgressView()
                                     .controlSize(.small)
                                 Text(t("等待浏览器授权…", "Waiting for browser…"))
@@ -185,7 +176,6 @@ struct UsageSettingsPage: View, SettingsPageSupport {
                                     usageCoordinator.cancelGrokBotAuth()
                                 }
                                 .controlSize(.small)
-                                #endif
                             } else if isAgyPending {
                                 ProgressView()
                                     .controlSize(.small)
@@ -407,12 +397,10 @@ struct UsageSettingsPage: View, SettingsPageSupport {
                         "• Muse：通过内置安全窗口登录一次 muse.ai，读取 Settings › General 中的周配额。",
                         "• Muse: Signs in once to muse.ai in the built-in window and reads the weekly quota in Settings › General."
                     ))
-                    #if TOKENISLE_GROKBOT
                     footnote(t(
                         "• Grok Bot：通过浏览器 PKCE OAuth 登录，凭据保存在系统钥匙串。",
                         "• Grok Bot: Signs in via browser PKCE OAuth and stores tokens in Keychain."
                     ))
-                    #endif
                 }
             }
         }

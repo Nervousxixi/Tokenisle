@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-14
+### Added
+- **Compact hours display on the collapsed island.** Sessions of 60 minutes or more now show `XhYYm` (e.g. `2h20m`, dropping the trailing `m` at `>= 10h`) inside the collapsed pill and notch ears so long timers never truncate; expanded cards and the dial continue to show exact `MM:SS`.
+- **120Hz liquid-spring direct sidebar drag.** Drag any collapsed sidebar or edge strip directly up/down along the screen edge with rubber-band overscroll, peel inward past `64pt` into a floating pill, and flick across to the opposite screen edge or another display; Settings › General removes the redundant Edge Side and Vertical Position controls.
+- **Refined sidebar visuals & three new panel styles.** Refined the glass hairline rim, slim `2.2pt` progress rings, and badge-to-platform divider in **Side Glass Dock**, and added **Floating Liquid Pill**, **Obsidian Minimal** (OLED-black matching the top island), and **Compact Rail** (`44pt` icon-only rail) under Settings › General › Panel Style.
+- **Opt-in Enhanced Live Activity Avoidance.** Off by default; when enabled in Settings › Tokenisle and granted macOS Screen Recording permission, reads only the alpha channel of `MenuBarAgent`'s top-center `360×44pt` strip (never user windows) to detect iPhone Phone Calls and other Live Activities and dynamically place the side bubble beside their right edge.
+
+### Changed
+- **Grok Bot is now built into all releases (opt-in on fresh installs).** Removed the `TOKENISLE_GROKBOT` compile-time flag so all six platforms are compiled into every build; fresh installs start with Grok Bot disabled by default until enabled in Settings › AI Usage, while preserving existing users' saved settings.
+
 ## [1.1.2] - 2026-12-13
 ### Added
 - **Keep the display awake (coffee cup).** A coffee-cup button on the island cards (the small card's button row and the full card's header) keeps the display from sleeping on idle; click again to stop. While it is on, a small black cup sits beside the collapsed island (left of it; right of the bubble when a system island owns the centre), in classic-notch and pill styles alike; the cup goes wherever the island goes (while the island waits in the side bubble for a system notch activity, the cup sits on the bubble's right, away from it). New setting **Timer › Keep Display Awake During Focus** (专注计时时自动常亮, off by default) does the same automatically only while a Pomodoro focus block is running, letting go on pause, at the end of focus and in breaks. Uses one public IOKit `PreventUserIdleDisplaySleep` assertion at most (no permission needed), released when turned off and when the app quits; the cup is off at every launch, and a cup turned on by hand stays on when the timer ends.

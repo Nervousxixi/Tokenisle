@@ -266,13 +266,8 @@ extension TokenisleTestRunner {
             check(manager.surfaces.showTimerModule && !manager.surfaces.showUsageModule, "turning both modules off brings the timer back")
             manager.surfaces = manager.surfaces.withModules(timer: false, usage: true)
             manager.surfaces.language = .english
-            #if TOKENISLE_GROKBOT
             manager.surfaces.platformOrder = [.grokBot, .claude]
             let expectedOrder: [AIPlatform] = [.grokBot, .claude, .antigravity, .gemini, .chatgpt, .muse]
-            #else
-            manager.surfaces.platformOrder = [.gemini, .claude]
-            let expectedOrder: [AIPlatform] = [.gemini, .claude, .antigravity, .chatgpt, .muse]
-            #endif
             check(manager.isEnglish, "isEnglish follows the in-app language")
 
             let reloaded = ThemeManager(paths: paths)
@@ -316,11 +311,7 @@ extension TokenisleTestRunner {
             check(noTimer.settingTimerModule(true).showUsageModule, "turning the timer back on keeps usage on")
             var dup = SurfaceSettings()
             dup.platformOrder = [.gemini, .gemini, .claude, .gemini]
-            #if TOKENISLE_GROKBOT
             let dedupedOrder: [AIPlatform] = [.gemini, .claude, .antigravity, .chatgpt, .muse, .grokBot]
-            #else
-            let dedupedOrder: [AIPlatform] = [.gemini, .claude, .antigravity, .chatgpt, .muse]
-            #endif
             check(dup.orderedPlatforms == dedupedOrder, "duplicate platforms in the saved order are dropped")
         }
 
@@ -476,8 +467,7 @@ extension TokenisleTestRunner {
             check(close(one?.primaryWindow?.usedPercent, 12) && one?.secondaryWindow == nil, "Gemini page text: a single percentage")
         }
 
-        // Grok Bot (optional `TOKENISLE_GROKBOT` build flag)
-        #if TOKENISLE_GROKBOT
+        // Grok Bot
         do {
             check((try? GrokBotUsageProvider.parseSandUsageJSON(Data(#"{"foo":1}"#.utf8))) == nil, "Grok: missing usagePercent throws")
             check((try? GrokBotUsageProvider.parseSandUsageJSON(Data("[1]".utf8))) == nil, "Grok: an array throws")
@@ -496,7 +486,6 @@ extension TokenisleTestRunner {
                 check(snap != nil && snap?.primaryWindow?.resetsAt == nil, "Grok: unusable reset time \(raw) is ignored")
             }
         }
-        #endif
 
         // MARK: 5. Time text, both languages
 

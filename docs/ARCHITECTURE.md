@@ -67,8 +67,8 @@ test target (`Tests/FocusIslandXCTests/`, for `swift test`). There are no third-
 |---|---|---|
 | `TimerStore` | `Services/TimerStore.swift` | Pomodoro / stopwatch engine, tags, study history, phase-completion alerts. Persists `timer_state.json`. |
 | `ThemeManager` | `Services/ThemeManager.swift` | Appearance (`ThemeConfig` → `theme_config.json`) and every user switch (`SurfaceSettings` → `surface_settings.json`). Normalises settings so at least one module and one entry point stay on. |
-| `UsageCoordinator` | `Services/Usage/UsageCoordinator.swift` | Owns the usage providers (five by default, six with the optional `TOKENISLE_GROKBOT` build flag), the periodic refresh timer and the published `snapshots: [AIPlatform: AIUsageSnapshot]`. |
-| `ClaudeUsageProvider`, `AntigravityUsageProvider`, `GeminiUsageProvider`, `ChatGPTUsageProvider`, `MuseUsageProvider`, `GrokBotUsageProvider` | `Services/Usage/` | One per `AIPlatform`; each has `fetchUsage() async -> AIUsageSnapshot` plus `static` parsers that the tests call directly. `GrokBotUsageProvider` exists only with the optional `TOKENISLE_GROKBOT` build flag (see below). |
+| `UsageCoordinator` | `Services/Usage/UsageCoordinator.swift` | Owns the six usage providers, the periodic refresh timer and the published `snapshots: [AIPlatform: AIUsageSnapshot]`. |
+| `ClaudeUsageProvider`, `AntigravityUsageProvider`, `GeminiUsageProvider`, `ChatGPTUsageProvider`, `MuseUsageProvider`, `GrokBotUsageProvider` | `Services/Usage/` | One per `AIPlatform`; each has `fetchUsage() async -> AIUsageSnapshot` plus `static` parsers that the tests call directly. |
 | `KeychainHelper` | `Services/Usage/KeychainHelper.swift` | Keychain access through `/usr/bin/security` (see `docs/BUILDING.md` for why). |
 | `ProcessRunner` | `Services/ProcessRunner.swift` | Runs short-lived commands with timeouts and without pipe-buffer deadlocks. |
 | `SystemMediaMonitor` | `Services/SystemMediaMonitor.swift` | Full-screen detection, audio / camera / Now Playing signals → `resolvedSlotMode` (where the island sits). Also contains `NowPlayingHelper`, `NowPlayingOutputParser`, `NowPlayingRestartPolicy`. |
@@ -143,19 +143,7 @@ Where each provider reads from (details in each provider's doc comment):
 | `GeminiUsageProvider` | A hidden `WKWebView` that loads the usage page with the default WebKit data store (sign-in from `GeminiSignInSheet` is reused) and listens to the page's own responses; falls back to page text. |
 | `GrokBotUsageProvider` *(optional build flag only)* | Browser PKCE sign-in; tokens kept in the login keychain via `KeychainHelper`; usage read over HTTPS. |
 
-All providers depend on undocumented endpoints or page structure and may change; keep parsing in `static` functions with tests.
-
-**Optional build flag `TOKENISLE_GROKBOT`.** The Grok Bot platform is compiled in only when the build
-sets `TOKENISLE_GROKBOT=1` (`Package.swift` turns it into the Swift compilation condition
-`TOKENISLE_GROKBOT` for all five targets; see `docs/BUILDING.md`). It is off by default. Everything
-Grok-specific is wrapped in `#if TOKENISLE_GROKBOT`: the `AIPlatform.grokBot` case, the
-`UsageAuthReason.grokSignIn` / `.grokExpired` cases, the whole `GrokBotUsageProvider.swift`, the
-coordinator's Grok provider / sign-in / disconnect members, and the Grok rows of the Settings page.
-Because the enum case itself is conditional, code that iterates platforms (`AIPlatform.allCases`,
-`SurfaceSettings.orderedPlatforms`, the refresh loop, `UsageHeadline.top`) needs no special casing,
-and counts shown in text use `AIPlatform.allCases.count` (5 or 6). `AIPlatform.isGrokBotBuild`
-reports which kind of build is running. Tests that depend on Grok Bot are under the same `#if`, so
-run the test suite once per configuration.
+All providers depend on undocumented endpoints or page structure and may change; keep parsing in `static` functions with tests. On fresh installs, Grok Bot is disabled by default (`SurfaceSettings.defaultDisabledPlatforms`) and can be enabled in **Settings › AI Usage**.
 
 ## 4. The island window stack
 
@@ -372,9 +360,5 @@ so tests can drive time.
   via `/usr/bin/security` (see `docs/BUILDING.md`).
 - **Version check.** The runner and `scripts/build_app.sh` both fail if `AppVersion.fallback`
   differs from the `VERSION` file.
-- **Optional build flag.** Grok Bot checks only exist with `TOKENISLE_GROKBOT=1`, so the default run
-  has fewer checks than `TOKENISLE_GROKBOT=1 swift run TokenisleTestRunner`; both must end with 0 failed.
 
-Before a PR: `swift run TokenisleTestRunner` (0 failed) and `bash scripts/build_app.sh`, plus the
-same two commands with `TOKENISLE_GROKBOT=1` if you touched usage code
-(see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+Before a PR: `swift run TokenisleTestRunner` (0 failed) and `bash scripts/build_app.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md)).

@@ -164,22 +164,13 @@ public enum L10nCatalog {
         return nil
     }
 
-    /// Every exact-match translation. The Grok Bot strings are added only in builds with the
-    /// optional `TOKENISLE_GROKBOT` flag, so a default build's binary carries no Grok Bot text.
-    public static let entries: [String: Translations] = {
-        #if TOKENISLE_GROKBOT
-        return baseEntries.merging(grokBotEntries) { base, _ in base }
-        #else
-        return baseEntries
-        #endif
-    }()
+    /// Every exact-match translation.
+    public static let entries: [String: Translations] = baseEntries.merging(grokBotEntries) { base, _ in base }
 
-    #if TOKENISLE_GROKBOT
     private static let grokBotEntries: [String: Translations] = [
         "Authorize Grok Bot": Translations(ja: "Grok Bot を認証", fr: "Autoriser Grok Bot", es: "Autorizar Grok Bot", ko: "Grok Bot 인증"),
         "• Grok Bot: Signs in via browser PKCE OAuth and stores tokens in Keychain.": Translations(ja: "• Grok Bot: ブラウザの PKCE OAuth でサインインし、トークンをキーチェーンに保存します。", fr: "• Grok Bot : connexion OAuth PKCE dans le navigateur, jetons dans le Trousseau.", es: "• Grok Bot: inicia sesión mediante OAuth PKCE y guarda tokens en el Llavero.", ko: "• Grok Bot: 브라우저 PKCE OAuth로 로그인하고 키체인에 토큰을 저장합니다."),
     ]
-    #endif
 
     private static let baseEntries: [String: Translations] = [
         " · ": Translations(ja: " · ", fr: " · ", es: " · ", ko: " · "),

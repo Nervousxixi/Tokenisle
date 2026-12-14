@@ -352,6 +352,49 @@ public final class TimerStore: ObservableObject {
         return String(format: "%02d:%02d", minutes, seconds)
     }
 
+    /// Compact clock string for the collapsed Dynamic Island / notch ears:
+    /// - Below 60 minutes (`< 3600s`): exact `MM:SS` (`59:59`, `25:00`, `00:00`).
+    /// - 60 minutes and above (`>= 3600s`): compact hours + minutes (`1h00m`, `2h20m`, dropping
+    ///   trailing `m` at `>= 10h` -> `10h05` so even a 10h+ stopwatch never truncates in the 36pt wing).
+    /// Pomodoro rounds partial minutes up (`ceil`), Stopwatch rounds down (`floor`), matching
+    /// `compactSideBubbleText`. Expanded cards keep `formattedTime` with full seconds.
+    public static func collapsedIslandTimeText(
+        mode: TimerMode,
+        remainingSeconds: TimeInterval,
+        elapsedSeconds: TimeInterval
+    ) -> String {
+        let secs: Int
+        switch mode {
+        case .pomodoro:
+            secs = max(0, Int(ceil(remainingSeconds)))
+        case .stopwatch:
+            secs = max(0, Int(floor(elapsedSeconds)))
+        }
+        if secs < 3600 {
+            return String(format: "%02d:%02d", secs / 60, secs % 60)
+        }
+        let totalMinutes: Int
+        switch mode {
+        case .pomodoro:
+            totalMinutes = (secs + 59) / 60
+        case .stopwatch:
+            totalMinutes = secs / 60
+        }
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        return hours < 10
+            ? String(format: "%dh%02dm", hours, minutes)
+            : String(format: "%dh%02d", hours, minutes)
+    }
+
+    public var collapsedIslandTimeText: String {
+        Self.collapsedIslandTimeText(
+            mode: mode,
+            remainingSeconds: remainingSeconds,
+            elapsedSeconds: elapsedSeconds
+        )
+    }
+
     /// Whole minutes for the small round side island: minutes left (rounded up) on a Pomodoro,
     /// minutes done (rounded down) on the stopwatch, so a stopwatch one second in reads 0, not 1.
     public var compactMinutes: Int {

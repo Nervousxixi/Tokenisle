@@ -85,6 +85,7 @@ final class AppCoordinator {
         runLaunchArgumentHooks()
         syncGlobalHotkeys(themeManager.surfaces)
         mediaMonitor.slotOverride = themeManager.surfaces.islandSlotOverride
+        mediaMonitor.enhancedLiveActivityEnabled = themeManager.surfaces.effectiveEnhancedLiveActivityDetection
         syncMediaMonitor(themeManager.surfaces)
         syncPowerMode(themeManager.surfaces)
         applyLanguage(language: themeManager.resolvedLanguage)
@@ -94,6 +95,10 @@ final class AppCoordinator {
                 self.syncGlobalHotkeys(surfaces)
                 if self.mediaMonitor.slotOverride != surfaces.islandSlotOverride {
                     self.mediaMonitor.slotOverride = surfaces.islandSlotOverride
+                }
+                let enhanced = surfaces.effectiveEnhancedLiveActivityDetection
+                if self.mediaMonitor.enhancedLiveActivityEnabled != enhanced {
+                    self.mediaMonitor.enhancedLiveActivityEnabled = enhanced
                 }
                 self.syncMediaMonitor(surfaces)
                 self.syncPowerMode(surfaces)
@@ -488,10 +493,8 @@ final class AppCoordinator {
         case .antigravity:
             let english = themeManager.isEnglish
             Task { await usageCoordinator.connectAntigravity(english: english) }
-        #if TOKENISLE_GROKBOT
         case .grokBot:
             Task { _ = await usageCoordinator.connectGrokBot() }
-        #endif
         case .chatgpt:
             // Nothing is signed in from here (~/.codex/auth.json is only ever read): open the
             // ChatGPT app, or its usage page in the browser when the app is not installed.

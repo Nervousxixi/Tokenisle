@@ -11,8 +11,6 @@ New to the code? Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): module
    swift run TokenisleTestRunner   # must end with "0 failed"
    bash scripts/build_app.sh        # must finish with "Done: …/build/Tokenisle.app"
    ```
-   If you touched usage code, run both commands again with the optional build flag
-   `TOKENISLE_GROKBOT=1` (see [docs/BUILDING.md](docs/BUILDING.md#optional-build-flag-grok-bot-tokenisle_grokbot)).
 2. Keep the project free of third-party dependencies.
 3. Put logic that can be tested in `Sources/FocusIslandCore/` and add a check to the
    matching `Tests/FocusIslandTestSuite/*Tests.swift` file (`TokenisleTestSuite.runAll()` only runs the groups).

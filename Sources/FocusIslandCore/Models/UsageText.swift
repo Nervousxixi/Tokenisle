@@ -23,10 +23,8 @@ public enum UsageAuthReason: Codable, Equatable, Sendable {
     case chatgptExpired
     case museSignIn
     case museConnect
-    #if TOKENISLE_GROKBOT
     case grokSignIn
     case grokExpired
-    #endif
     /// The user pressed Disconnect in Settings; nothing is read until they connect again.
     case manuallyDisconnected
 
@@ -56,12 +54,10 @@ public enum UsageAuthReason: Codable, Equatable, Sendable {
             return L10n.t("点此登录 Muse", "Sign in to Muse", language: language)
         case .museConnect:
             return L10n.t("点此连接 Muse", "Connect Muse", language: language)
-        #if TOKENISLE_GROKBOT
         case .grokSignIn:
             return L10n.t("点此授权 Grok Bot", "Authorize Grok Bot", language: language)
         case .grokExpired:
             return L10n.t("Grok Bot 登录已过期，请重连", "Sign-in expired", language: language)
-        #endif
         }
     }
 

@@ -50,7 +50,6 @@ extension TokenisleTestRunner {
             let g1 = try? GeminiUsageProvider.parseGraphQLResponse(geminiJson.data(using: .utf8)!)
             check(g1?.state.isConnected == true && abs((g1?.primaryWindow?.usedPercent ?? 0) - 45.0) < 0.01 && abs((g1?.secondaryWindow?.usedPercent ?? 0) - 21.0) < 0.01, "Gemini UsagePageQuery")
 
-            #if TOKENISLE_GROKBOT
             let grokCamel = #"{"usagePercent":18.5,"nextResetTimestampUtc":"2026-12-10T00:00:00Z","availableBankedResetCount":2}"#.data(using: .utf8)!
             let gr1 = try? GrokBotUsageProvider.parseSandUsageJSON(grokCamel)
             check(gr1?.state.isConnected == true && abs((gr1?.primaryWindow?.usedPercent ?? 0) - 18.5) < 0.01 && gr1?.note == .bankedResets(count: 2) && gr1?.note?.shortText(english: false) == "备用重置 ×2", "GrokBot camelCase")
@@ -58,7 +57,6 @@ extension TokenisleTestRunner {
             let grokSnake = #"{"usage_percent":37,"next_reset_timestamp_utc":1797000000000}"#.data(using: .utf8)!
             let gr2 = try? GrokBotUsageProvider.parseSandUsageJSON(grokSnake)
             check(gr2?.state.isConnected == true && abs((gr2?.primaryWindow?.usedPercent ?? 0) - 37.0) < 0.01 && gr2?.primaryWindow?.resetsAt != nil, "GrokBot snake_case")
-            #endif
         }
 
         // 3b. ChatGPT (Codex): credentials from ~/.codex/auth.json and the wham/usage reply
@@ -294,9 +292,7 @@ extension TokenisleTestRunner {
         do {
             func hasCJK(_ s: String) -> Bool { s.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } }
             var auths: [UsageAuthReason] = [.claudeNotSignedIn, .claudeExpired, .agyNotInstalled, .agyNotSignedIn, .geminiSignIn, .geminiConnect, .chatgptNotSignedIn, .chatgptExpired, .museSignIn, .museConnect, .manuallyDisconnected]
-            #if TOKENISLE_GROKBOT
             auths += [.grokSignIn, .grokExpired]
-            #endif
             check(auths.allSatisfy { !hasCJK($0.text(english: true)) && hasCJK($0.text(english: false)) }, "every sign-in hint exists in both languages")
             check(auths.allSatisfy { $0.text(english: true).count <= 25 }, "every English sign-in hint fits inside the 2x2 usage card without truncating")
             let errors: [UsageErrorReason] = [.invalidResponse, .offline, .timedOut, .requestFailed, .http(status: 503), .rateLimited(retryAfterSeconds: 60), .usageUnreadable]
@@ -374,10 +370,8 @@ extension TokenisleTestRunner {
             check(UsageNote.bankedResets(count: 3).longText(english: true) == "Banked resets ×3" && UsageNote.bankedResets(count: 3).tag(english: true) == ("Bank", "×3"), "banked resets note in English")
             check(UsageNote.claudeGPTWeekly(percent: 40).longText(english: false) == "Claude/GPT 7d 40%", "C/G note long form")
 
-            #if TOKENISLE_GROKBOT
             let grok = try? GrokBotUsageProvider.parseSandUsageJSON(Data(#"{"usagePercent": 10}"#.utf8))
             check(grok?.primaryWindow?.label == UsageWindow.cycleLabel, "Grok stores a language-neutral window label")
-            #endif
             check(UsageCoordinator.updatedAgoText(since: now, now: now.addingTimeInterval(5), english: true) == "just now" && UsageCoordinator.updatedAgoText(since: now, now: now.addingTimeInterval(130), english: false) == "2m 前", "last-updated text")
         }
 
@@ -492,11 +486,7 @@ extension TokenisleTestRunner {
             check(AlertLevel.effectiveMenuBarAlert(showUsageModule: true, platformAlerts: [.normal, .warning, .normal]) == .warning, "menu bar aggregates all connected platforms")
             check(AlertLevel.effectiveMenuBarAlert(showUsageModule: true, platformAlerts: [.warning, .critical]) == .critical, "menu bar picks highest severity")
             check(AlertLevel.effectiveMenuBarAlert(showUsageModule: false, platformAlerts: [.critical]) == .normal, "menu bar stays normal when usage module is off")
-            #if TOKENISLE_GROKBOT
             check(snap(.grokBot, nil, nil).alertLevel == .normal, "no windows is normal")
-            #else
-            check(snap(.antigravity, nil, nil).alertLevel == .normal, "no windows is normal")
-            #endif
             check(snap(.claude, 99, 99, state: .loading).alertLevel == .normal, "not connected is never alerting")
         }
 

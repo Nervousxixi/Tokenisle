@@ -35,6 +35,28 @@ public final class SystemMediaMonitor: ObservableObject {
     /// Set while the system shows its own activity in the notch (AirPods connecting, other notch
     /// HUDs): the collapsed island moves to the yield bubble until it is `nil` again.
     @Published public private(set) var notchYieldReason: NotchYieldReason?
+    /// Opt-in ScreenCaptureKit alpha-strip detection for iPhone Live Activities (phone calls, etc.).
+    @Published public var enhancedLiveActivityEnabled: Bool = false {
+        didSet {
+            guard enhancedLiveActivityEnabled != oldValue else { return }
+            if enhancedLiveActivityEnabled {
+                triggerPixelProbeIfNeeded()
+            } else {
+                pixelProbeTask?.cancel()
+                pixelProbeTask = nil
+                pixelFollowUpWorkItem?.cancel()
+                pixelFollowUpWorkItem = nil
+                pixelDebouncer = NotchYieldDebouncer(enterSamples: 1, exitDelay: 0.5)
+                if yieldBubbleMeasuredRightEdge != nil {
+                    yieldBubbleMeasuredRightEdge = nil
+                }
+                updateNotchYield(source: "pixel.disabled")
+            }
+        }
+    }
+    /// Measured right edge from cutout center (pt) when `MenuBarAgentPixelMonitor` sees a wide
+    /// system Live Activity; nil otherwise.
+    @Published public private(set) var yieldBubbleMeasuredRightEdge: CGFloat? = nil
     @Published public var slotOverride: IslandSlotOverride = .automatic {
         didSet {
             // Leaving a fixed position: the probes were skipped meanwhile, so read them fresh now
@@ -93,6 +115,10 @@ public final class SystemMediaMonitor: ObservableObject {
     // Notch activity (see `NotchActivityDetector`).
     private var notchDebouncer = NotchYieldDebouncer()
     private var notchFollowUpWorkItem: DispatchWorkItem?
+    private let pixelMonitor = MenuBarAgentPixelMonitor()
+    private var pixelDebouncer = NotchYieldDebouncer(enterSamples: 1, exitDelay: 0.5)
+    private var pixelProbeTask: Task<Void, Never>?
+    private var pixelFollowUpWorkItem: DispatchWorkItem?
     private var bluetoothYieldUntil: Date?
     private var bluetoothExpiryWorkItem: DispatchWorkItem?
     /// Device list + default output, merged (first signal wins, see `BluetoothConnectMerger`).
@@ -148,6 +174,8 @@ public final class SystemMediaMonitor: ObservableObject {
         pauseDebounceWorkItem?.cancel()
         fullscreenHideGraceWorkItem?.cancel()
         notchFollowUpWorkItem?.cancel()
+        pixelProbeTask?.cancel()
+        pixelFollowUpWorkItem?.cancel()
         bluetoothExpiryWorkItem?.cancel()
         if let distNoteSnifferObserver {
             DistributedNotificationCenter.default().removeObserver(distNoteSnifferObserver)
@@ -167,6 +195,10 @@ public final class SystemMediaMonitor: ObservableObject {
         fullscreenHideGraceWorkItem = nil
         notchFollowUpWorkItem?.cancel()
         notchFollowUpWorkItem = nil
+        pixelProbeTask?.cancel()
+        pixelProbeTask = nil
+        pixelFollowUpWorkItem?.cancel()
+        pixelFollowUpWorkItem = nil
         bluetoothExpiryWorkItem?.cancel()
         bluetoothExpiryWorkItem = nil
         removeAudioDeviceListListener()
@@ -436,9 +468,80 @@ public final class SystemMediaMonitor: ObservableObject {
             // A fixed position skips the audio / camera probes, but the island must still get out
             // of the way of a system notch activity: read the window list only.
             applySignals(mode: .menuBarOnly)
+            triggerPixelProbeIfNeeded()
             return
         }
         applySignals()
+        triggerPixelProbeIfNeeded()
+    }
+
+    public func invalidatePixelMonitorCache() {
+        Task { await pixelMonitor.invalidateCache() }
+    }
+
+    private func triggerPixelProbeIfNeeded() {
+        guard !isShutDown,
+              enhancedLiveActivityEnabled,
+              MenuBarAgentPixelMonitor.hasScreenRecordingPermission(),
+              pixelProbeTask == nil,
+              let screen = DynamicIslandGeometry.preferredScreen() else { return }
+        let geo = DynamicIslandGeometry(screen: screen)
+        guard geo.hasHardwareCutout else { return }
+
+        pixelProbeTask = Task { [weak self, pixelMonitor] in
+            let result = await pixelMonitor.sample(cutoutCenterX: geo.cutoutCenterX, cutoutWidth: geo.cutoutWidth)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.pixelProbeTask = nil
+                guard !self.isShutDown, self.enhancedLiveActivityEnabled else { return }
+
+                let now = Date()
+                let detected: Bool
+                if let m = result, m.hasSystemIsland {
+                    switch self.baseSlotMode {
+                    case .centerPrimary:
+                        detected = true
+                    case .rightSecondaryMusic:
+                        detected = m.rightEdgeFromCenter > 70 || self.pixelDebouncer.isYielding
+                    case .rightSecondaryCamera:
+                        detected = m.rightEdgeFromCenter > 85 || self.pixelDebouncer.isYielding
+                    case .leftCompactPill, .rightYieldBubble:
+                        detected = self.pixelDebouncer.isYielding
+                    }
+                } else {
+                    detected = false
+                }
+
+                let wasYielding = self.pixelDebouncer.isYielding
+                self.pixelDebouncer.record(detected: detected, at: now)
+                if self.pixelDebouncer.isYielding != wasYielding {
+                    self.logNotchTrigger(event: wasYielding ? "end" : "start", source: "pixel", at: now)
+                }
+
+                if self.pixelDebouncer.isYielding {
+                    if let m = result, m.hasSystemIsland {
+                        if self.yieldBubbleMeasuredRightEdge != m.rightEdgeFromCenter {
+                            self.yieldBubbleMeasuredRightEdge = m.rightEdgeFromCenter
+                        }
+                    }
+                } else if self.yieldBubbleMeasuredRightEdge != nil {
+                    self.yieldBubbleMeasuredRightEdge = nil
+                }
+
+                self.updateNotchYield(now: now, source: "pixel")
+
+                if (self.pixelDebouncer.isYielding || self.pixelDebouncer.isPendingExit(at: now))
+                    && self.pixelFollowUpWorkItem == nil {
+                    let item = DispatchWorkItem { [weak self] in
+                        guard let self else { return }
+                        self.pixelFollowUpWorkItem = nil
+                        self.triggerPixelProbeIfNeeded()
+                    }
+                    self.pixelFollowUpWorkItem = item
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+                }
+            }
+        }
     }
 
     /// Called on pointer movement so hovering to/away from the top edge in Full-Screen updates
@@ -732,6 +835,7 @@ public final class SystemMediaMonitor: ObservableObject {
     private func updateNotchYield(now: Date = Date(), source: String) {
         let next = NotchYieldPolicy.reason(
             windowYielding: notchDebouncer.isYielding,
+            pixelYielding: pixelDebouncer.isYielding,
             bluetoothYieldUntil: bluetoothYieldUntil,
             now: now
         )

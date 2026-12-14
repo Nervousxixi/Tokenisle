@@ -24,11 +24,7 @@ extension TokenisleTestRunner {
             func snap(_ p: AIPlatform, _ pct: Double, connected: Bool = true) -> AIUsageSnapshot {
                 AIUsageSnapshot(platform: p, primaryWindow: UsageWindow(label: "5h", usedPercent: pct), state: connected ? .connected : .needsAuth(.claudeNotSignedIn))
             }
-            #if TOKENISLE_GROKBOT
             let top = UsageHeadline.top(from: [snap(.claude, 3), snap(.antigravity, 100), snap(.gemini, 0), snap(.grokBot, 10)])
-            #else
-            let top = UsageHeadline.top(from: [snap(.claude, 3), snap(.antigravity, 100), snap(.gemini, 0)])
-            #endif
             check(top?.platform == .antigravity && top?.percentText == "100%" && top?.alertLevel == .critical, "headline is the platform closest to its limit")
             check(UsageHeadline.top(from: [snap(.claude, 40), snap(.antigravity, 99, connected: false)])?.platform == .claude, "disconnected platforms are ignored")
             check(UsageHeadline.top(from: [snap(.gemini, 20), snap(.claude, 20)])?.platform == .claude, "ties resolve to the earlier platform")
@@ -60,7 +56,7 @@ extension TokenisleTestRunner {
             var s = SurfaceSettings()
             s.setPlatformDisconnected(true, for: .claude)
             check(s.isPlatformDisconnected(.claude) && s.disconnectedPlatforms == ["claude"], "disconnecting a platform records its raw value")
-            check(!s.isPlatformDisconnected(.chatgpt) && s.isPlatformEnabled(.claude) && s.enabledOrderedPlatforms == AIPlatform.allCases, "a disconnected platform stays enabled and visible; others are untouched")
+            check(!s.isPlatformDisconnected(.chatgpt) && s.isPlatformEnabled(.claude) && s.enabledOrderedPlatforms == defaults.enabledOrderedPlatforms, "a disconnected platform stays enabled and visible; others are untouched")
             s.setPlatformDisconnected(true, for: .claude)
             check(s.disconnectedPlatforms == ["claude"], "disconnecting twice is harmless")
             s.setPlatformDisconnected(true, for: .chatgpt)
@@ -109,63 +105,41 @@ extension TokenisleTestRunner {
         do {
             check(SurfaceSettings().orderedPlatforms == AIPlatform.allCases, "default platform order")
             var s = SurfaceSettings()
-            #if TOKENISLE_GROKBOT
             s.platformOrder = [.grokBot, .claude, .grokBot]
             check(s.orderedPlatforms == [.grokBot, .claude, .antigravity, .gemini, .chatgpt, .muse], "a partial or repeated order is completed, never loses a platform")
             let round = try? JSONDecoder().decode(SurfaceSettings.self, from: JSONEncoder().encode(s))
             check(round?.orderedPlatforms.first == .grokBot, "platform order survives save and load")
-            #else
-            s.platformOrder = [.gemini, .claude, .gemini]
-            check(s.orderedPlatforms == [.gemini, .claude, .antigravity, .chatgpt, .muse], "a partial or repeated order is completed, never loses a platform")
-            let round = try? JSONDecoder().decode(SurfaceSettings.self, from: JSONEncoder().encode(s))
-            check(round?.orderedPlatforms.first == .gemini, "platform order survives save and load")
-            #endif
         }
 
-        // 2i. Optional Grok Bot build flag (`TOKENISLE_GROKBOT`): platform list and saved settings
+        // 2i. Built-in 6 platforms including Grok Bot
         do {
             let rawValues = AIPlatform.allCases.map(\.rawValue)
-            #if TOKENISLE_GROKBOT
-            check(AIPlatform.isGrokBotBuild && AIPlatform.allCases.count == 6 && rawValues.last == "grokBot", "flag on: six platforms, Grok Bot last by default")
-            #else
-            check(!AIPlatform.isGrokBotBuild && AIPlatform.allCases.count == 5 && !rawValues.contains("grokBot"), "flag off: five platforms, no Grok Bot")
-            check(AIPlatform(rawValue: "grokBot") == nil, "flag off: the grokBot raw value is unknown")
-            #endif
-            check(Array(rawValues.prefix(5)) == ["claude", "antigravity", "gemini", "chatgpt", "muse"], "ChatGPT comes right after Gemini, then Muse, before the optional Grok Bot")
-            check(SurfaceSettings().orderedPlatforms.count == AIPlatform.allCases.count, "default order lists exactly the platforms in this build")
+            check(AIPlatform.isGrokBotBuild && AIPlatform.allCases.count == 6 && rawValues.last == "grokBot", "six platforms, Grok Bot last by default")
+            check(Array(rawValues.prefix(5)) == ["claude", "antigravity", "gemini", "chatgpt", "muse"], "ChatGPT comes right after Gemini, then Muse, before Grok Bot")
+            check(SurfaceSettings().orderedPlatforms.count == AIPlatform.allCases.count, "default order lists all six platforms")
 
-            // A settings file written by a build with the flag on, read by either build.
             let saved = #"{"language":"english","showTimerModule":false,"showUsageModule":true,"hasCompletedOnboarding":true,"platformOrder":["grokBot","gemini","claude"]}"#
             let decoded = try? JSONDecoder().decode(SurfaceSettings.self, from: Data(saved.utf8))
-            check(decoded != nil, "a saved order containing grokBot always decodes")
+            check(decoded != nil, "a saved order containing grokBot decodes")
             check(decoded?.language == .english && decoded?.isUsageOnly == true && decoded?.hasCompletedOnboarding == true, "the rest of the settings survive a saved order containing grokBot")
-            #if TOKENISLE_GROKBOT
-            check(decoded?.platformOrder == [.grokBot, .gemini, .claude] && decoded?.orderedPlatforms == [.grokBot, .gemini, .claude, .antigravity, .chatgpt, .muse], "flag on: the saved grokBot position is kept")
-            #else
-            check(decoded?.platformOrder == [.gemini, .claude] && decoded?.orderedPlatforms == [.gemini, .claude, .antigravity, .chatgpt, .muse], "flag off: grokBot is skipped, the other platforms keep their order")
-            let resaved = decoded.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
-            check(!resaved.isEmpty && !resaved.contains("grokBot"), "flag off: saving again drops grokBot from the order")
-            #endif
+            check(decoded?.platformOrder == [.grokBot, .gemini, .claude] && decoded?.orderedPlatforms == [.grokBot, .gemini, .claude, .antigravity, .chatgpt, .muse], "saved grokBot position is kept")
 
-            // The two Grok Bot translations exist only in builds with the flag (no Grok text in a default binary).
-            #if TOKENISLE_GROKBOT
-            check(L10nCatalog.translate("Authorize Grok Bot", to: .french) == "Autoriser Grok Bot", "flag on: Grok Bot strings translated")
-            #else
-            check(!L10nCatalog.entries.keys.contains { $0.contains("Grok") }, "flag off: no Grok Bot strings in the catalog")
-            #endif
+            check(L10nCatalog.translate("Authorize Grok Bot", to: .french) == "Autoriser Grok Bot", "Grok Bot strings translated")
             check(L10nCatalog.translate("Appearance", to: .french) == "Apparence", "catalog: ordinary entries still translate")
         }
 
-        // 2j. Per-platform enable / disable switches
+        // 2j. Per-platform enable / disable switches (Grok Bot disabled by default on fresh installs)
         do {
             let defaults = SurfaceSettings()
-            check(defaults.disabledPlatforms.isEmpty, "no platform is disabled by default")
-            check(defaults.enabledOrderedPlatforms == AIPlatform.allCases && AIPlatform.allCases.allSatisfy({ defaults.isPlatformEnabled($0) }), "every platform is enabled by default")
-            check(AIPlatform.allCases.allSatisfy({ defaults.canDisablePlatform($0) }), "with several platforms on, any of them can be switched off")
+            check(defaults.disabledPlatforms == ["grokBot"], "only Grok Bot is disabled by default on fresh installs")
+            check(defaults.enabledOrderedPlatforms == [.claude, .antigravity, .gemini, .chatgpt, .muse], "five mainstream platforms enabled by default")
+            check(!defaults.isPlatformEnabled(.grokBot) && defaults.canDisablePlatform(.claude), "Grok Bot starts opt-in while enabled platforms can be switched off")
 
             var s = SurfaceSettings()
             s.platformOrder = [.gemini, .claude]
             let fullOrder = s.orderedPlatforms
+            s.setPlatformEnabled(true, for: .grokBot)
+            check(s.disabledPlatforms.isEmpty && s.enabledOrderedPlatforms == fullOrder, "enabling Grok Bot turns all six platforms on")
             s.setPlatformEnabled(false, for: .gemini)
             check(!s.isPlatformEnabled(.gemini) && s.disabledPlatforms == ["gemini"], "switching a platform off records its raw value")
             check(!s.enabledOrderedPlatforms.contains(.gemini) && s.enabledOrderedPlatforms == fullOrder.filter({ $0 != .gemini }), "a disabled platform is hidden from enabledOrderedPlatforms")
@@ -188,29 +162,30 @@ extension TokenisleTestRunner {
             var saved = SurfaceSettings()
             saved.setPlatformEnabled(false, for: .antigravity)
             let round = try? JSONDecoder().decode(SurfaceSettings.self, from: JSONEncoder().encode(saved))
-            check(round?.disabledPlatforms == ["antigravity"] && round?.isPlatformEnabled(.antigravity) == false, "disabledPlatforms survives save and load")
+            check(round?.disabledPlatforms == ["grokBot", "antigravity"] && round?.isPlatformEnabled(.antigravity) == false, "disabledPlatforms survives save and load")
             check(round == saved, "a settings value with a disabled platform round-trips unchanged")
 
+            let explicitEmpty = #"{"showMenuBar":true,"disabledPlatforms":[]}"#
+            check((try? JSONDecoder().decode(SurfaceSettings.self, from: Data(explicitEmpty.utf8)))?.disabledPlatforms.isEmpty == true, "explicit empty disabledPlatforms keeps Grok Bot enabled")
             let legacy = #"{"showMenuBar":true}"#
-            check((try? JSONDecoder().decode(SurfaceSettings.self, from: Data(legacy.utf8)))?.disabledPlatforms.isEmpty == true, "older settings without disabledPlatforms enable every platform")
+            check((try? JSONDecoder().decode(SurfaceSettings.self, from: Data(legacy.utf8)))?.disabledPlatforms == ["grokBot"], "older settings without disabledPlatforms default Grok Bot to opt-in")
             let wrongType = #"{"disabledPlatforms":5}"#
-            check((try? JSONDecoder().decode(SurfaceSettings.self, from: Data(wrongType.utf8)))?.disabledPlatforms.isEmpty == true, "a malformed disabledPlatforms falls back to none disabled")
+            check((try? JSONDecoder().decode(SurfaceSettings.self, from: Data(wrongType.utf8)))?.disabledPlatforms == ["grokBot"], "a malformed disabledPlatforms falls back to defaultDisabledPlatforms")
 
-            // Every platform of either build disabled in the file: recovered, not an empty app.
+            // Every platform disabled in the file: recovered to defaultDisabledPlatforms, not an empty app.
             let allDisabled = #"{"showUsageModule":true,"disabledPlatforms":["claude","antigravity","gemini","chatgpt","muse","grokBot"]}"#
             let recovered = try? JSONDecoder().decode(SurfaceSettings.self, from: Data(allDisabled.utf8))
             check(recovered != nil && recovered?.showUsageModule == true, "an all-disabled file still decodes with its other settings")
-            check(recovered?.disabledPlatforms.isEmpty == true && recovered?.enabledOrderedPlatforms == AIPlatform.allCases, "an all-disabled file is recovered to every platform enabled")
+            check(recovered?.disabledPlatforms == ["grokBot"] && recovered?.enabledOrderedPlatforms == [.claude, .antigravity, .gemini, .chatgpt, .muse], "an all-disabled file is recovered to defaultDisabledPlatforms")
 
-            // A raw value this build may not know (grokBot without the flag) is kept and harmless.
             let mixed = #"{"disabledPlatforms":["grokBot","gemini"]}"#
             let mixedDecoded = try? JSONDecoder().decode(SurfaceSettings.self, from: Data(mixed.utf8))
-            check(mixedDecoded?.enabledOrderedPlatforms == [.claude, .antigravity, .chatgpt, .muse], "a file disabling grokBot and gemini reads the same in both builds")
-            check(mixedDecoded?.disabledPlatforms.contains("grokBot") == true, "an unknown disabled raw value is preserved for the other build")
+            check(mixedDecoded?.enabledOrderedPlatforms == [.claude, .antigravity, .chatgpt, .muse], "a file disabling grokBot and gemini hides both")
+            check(mixedDecoded?.disabledPlatforms.contains("grokBot") == true, "grokBot stays disabled when listed")
 
             var forced = SurfaceSettings()
             forced.disabledPlatforms = Set(AIPlatform.allCases.map(\.rawValue))
-            check(forced.enabledOrderedPlatforms.isEmpty && forced.normalizedModules.disabledPlatforms.isEmpty, "normalizedModules never leaves every platform disabled")
+            check(forced.enabledOrderedPlatforms.isEmpty && forced.normalizedModules.disabledPlatforms == ["grokBot"], "normalizedModules never leaves every platform disabled")
             var one = SurfaceSettings()
             one.setPlatformEnabled(false, for: .claude)
             check(one.normalizedModules == one, "a valid disabled set is left alone by normalizedModules")
@@ -272,11 +247,7 @@ extension TokenisleTestRunner {
             func snap(_ p: AIPlatform, _ pct: Double) -> AIUsageSnapshot {
                 AIUsageSnapshot(platform: p, primaryWindow: UsageWindow(label: "5h", usedPercent: pct), state: .connected)
             }
-            #if TOKENISLE_GROKBOT
             let userOrder: [AIPlatform] = [.gemini, .claude, .antigravity, .grokBot]
-            #else
-            let userOrder: [AIPlatform] = [.gemini, .claude, .antigravity]
-            #endif
             check(UsageHeadline.top(from: [snap(.claude, 20), snap(.gemini, 20)], order: userOrder)?.platform == .gemini, "ties follow the user's platform order")
             check(UsageHeadline.top(from: [snap(.claude, 20), snap(.gemini, 30)], order: [.claude, .gemini])?.platform == .gemini, "higher usage still wins over order")
 
@@ -559,13 +530,8 @@ extension TokenisleTestRunner {
             check(connected.settingsStatusText(moduleEnabled: true, english: true) == "Connected (Web) · 42% used", "connected subtitle (EN)")
             check(connected.settingsStatusText(moduleEnabled: true, english: false) == "已连接 (Web) · 当前 42%", "connected subtitle (ZH)")
             check(connected.settingsStatusText(moduleEnabled: false, english: true) == "AI Usage Monitor is off", "usage off overrides a stale connected state")
-            #if TOKENISLE_GROKBOT
             let needsAuth = AIUsageSnapshot(platform: .grokBot, state: .needsAuth(.grokSignIn))
             check(needsAuth.settingsStatusText(moduleEnabled: true, english: true) == UsageAuthReason.grokSignIn.text(english: true), "needs-auth subtitle is the reason")
-            #else
-            let needsAuth = AIUsageSnapshot(platform: .gemini, state: .needsAuth(.geminiSignIn))
-            check(needsAuth.settingsStatusText(moduleEnabled: true, english: true) == UsageAuthReason.geminiSignIn.text(english: true), "needs-auth subtitle is the reason")
-            #endif
             let failed = AIUsageSnapshot(platform: .claude, state: .error(.offline))
             check(failed.settingsStatusText(moduleEnabled: true, english: true) == "Error: Offline", "error subtitle (EN)")
             check(failed.settingsStatusText(moduleEnabled: true, english: false) == "异常：网络未连接", "error subtitle (ZH)")

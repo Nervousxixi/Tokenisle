@@ -495,6 +495,35 @@ extension TokenisleTestRunner {
             check(TimerStore.compactSideBubbleText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 750) == "12m", "stopwatch side bubble formats 12m")
         }
 
+        // Collapsed island compact hours formatting (< 60m: MM:SS; >= 60m: XhYYm / XXhYY)
+        do {
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 1500, elapsedSeconds: 0) == "25:00", "collapsed island: 25m stays MM:SS")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 3599, elapsedSeconds: 0) == "59:59", "collapsed island: 59:59 stays MM:SS")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 3599.1, elapsedSeconds: 0) == "1h00m", "collapsed island: 3599.1s ceils to 3600s -> 1h00m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 3600, elapsedSeconds: 0) == "1h00m", "collapsed island: 60m -> 1h00m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 3600.1, elapsedSeconds: 0) == "1h01m", "collapsed island: 60m01s ceils to 1h01m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 6000, elapsedSeconds: 0) == "1h40m", "collapsed island: 100m -> 1h40m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 8400, elapsedSeconds: 0) == "2h20m", "collapsed island: 140m -> 2h20m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 8399.2, elapsedSeconds: 0) == "2h20m", "collapsed island: 2h19m59.2s ceils to 2h20m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 8340.0, elapsedSeconds: 0) == "2h19m", "collapsed island: 139m -> 2h19m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 18000, elapsedSeconds: 0) == "5h00m", "collapsed island: 300m -> 5h00m")
+            check(TimerStore.collapsedIslandTimeText(mode: .pomodoro, remainingSeconds: 0, elapsedSeconds: 0) == "00:00", "collapsed island: 0s -> 00:00")
+
+            check(TimerStore.collapsedIslandTimeText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 0) == "00:00", "collapsed island stopwatch: 0s -> 00:00")
+            check(TimerStore.collapsedIslandTimeText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 3599.9) == "59:59", "collapsed island stopwatch: 3599.9s floors to 59:59")
+            check(TimerStore.collapsedIslandTimeText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 3600) == "1h00m", "collapsed island stopwatch: 60m -> 1h00m")
+            check(TimerStore.collapsedIslandTimeText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 3659) == "1h00m", "collapsed island stopwatch: 60m59s floors to 1h00m")
+            check(TimerStore.collapsedIslandTimeText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 3660) == "1h01m", "collapsed island stopwatch: 61m -> 1h01m")
+            check(TimerStore.collapsedIslandTimeText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 8400) == "2h20m", "collapsed island stopwatch: 140m -> 2h20m")
+            check(TimerStore.collapsedIslandTimeText(mode: .stopwatch, remainingSeconds: 0, elapsedSeconds: 36300) == "10h05", "collapsed island stopwatch: >= 10h drops trailing m")
+
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("TokenisleTest-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let store = TimerStore(paths: PersistencePaths(baseDirectory: dir), enableSystemAlerts: false)
+            store.setCustomFocusMinutes(140)
+            check(store.formattedTime == "140:00" && store.collapsedIslandTimeText == "2h20m", "store keeps 140:00 for cards while collapsed island shows 2h20m")
+        }
+
         // Custom duration scroll wheels: hours 0...5, minutes and seconds 0...59, clamped to 1 s ... 5 h.
         do {
             check(TimerStore.durationWheelComponents(forSeconds: 1530) == (0, 25, 30), "wheel: 25:30 splits")

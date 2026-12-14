@@ -246,6 +246,7 @@ public struct BluetoothConnectMerger: Equatable, Sendable {
 /// Why the island is out of the way, if it is.
 public enum NotchYieldReason: String, Equatable, Sendable {
     case systemWindow
+    case systemIslandPixel
     case bluetoothAudio
 }
 
@@ -257,13 +258,20 @@ public enum NotchYieldPolicy {
     /// the built-in display, not on an external one; a window actually seen at the top centre does.
     public static func slot(base: IslandSlotMode, reason: NotchYieldReason?, screenHasCutout: Bool) -> IslandSlotMode {
         guard let reason else { return base }
+        if reason == .systemIslandPixel && base == .leftCompactPill { return .leftCompactPill }
         if !screenHasCutout && reason == .bluetoothAudio { return base }
         return .rightYieldBubble
     }
 
-    /// Combines the debounced window signal and the Bluetooth timer.
-    public static func reason(windowYielding: Bool, bluetoothYieldUntil: Date?, now: Date) -> NotchYieldReason? {
+    /// Combines the debounced window signal, pixel-strip signal, and Bluetooth timer.
+    public static func reason(
+        windowYielding: Bool,
+        pixelYielding: Bool = false,
+        bluetoothYieldUntil: Date?,
+        now: Date
+    ) -> NotchYieldReason? {
         if windowYielding { return .systemWindow }
+        if pixelYielding { return .systemIslandPixel }
         if let until = bluetoothYieldUntil, now < until { return .bluetoothAudio }
         return nil
     }
@@ -397,6 +405,98 @@ public struct DistributedNotificationSniffer: Equatable, Sendable {
 
     public static func line(timestamp: String, name: String) -> String {
         "\(timestamp) distnote name=\(name)"
+    }
+}
+
+/// Measured opaque span of `MenuBarAgent`'s layer-26 top-center strip.
+public struct SystemIslandPixelMeasurement: Equatable, Sendable {
+    public let hasSystemIsland: Bool
+    public let opaqueWidth: CGFloat
+    public let rightEdgeFromCenter: CGFloat
+
+    public init(hasSystemIsland: Bool, opaqueWidth: CGFloat, rightEdgeFromCenter: CGFloat) {
+        self.hasSystemIsland = hasSystemIsland
+        self.opaqueWidth = opaqueWidth
+        self.rightEdgeFromCenter = rightEdgeFromCenter
+    }
+}
+
+/// Pure alpha-row analyzer for `MenuBarAgent`'s top-center strip (used by `MenuBarAgentPixelMonitor`).
+public enum MenuBarAgentIslandAnalyzer {
+    public static let stripWidth: CGFloat = 360
+    public static let stripHeight: CGFloat = 44
+    public static let sampleRowY: Int = 23
+    public static let alphaThreshold: UInt8 = 24
+    public static let idleCutoutMargin: CGFloat = 18
+    public static let maxYieldBubbleOffsetX: CGFloat = 195
+
+    public static func analyzeAlphaRow(_ alphas: [UInt8], cutoutWidth: CGFloat) -> SystemIslandPixelMeasurement {
+        guard !alphas.isEmpty else {
+            return SystemIslandPixelMeasurement(hasSystemIsland: false, opaqueWidth: 0, rightEdgeFromCenter: 0)
+        }
+        var runs: [ClosedRange<Int>] = []
+        var runStart: Int?
+        var gapCount = 0
+
+        for i in 0..<alphas.count {
+            if alphas[i] >= alphaThreshold {
+                if runStart == nil {
+                    runStart = i
+                }
+                gapCount = 0
+            } else if let start = runStart {
+                gapCount += 1
+                if gapCount > 2 {
+                    let end = i - gapCount
+                    if end >= start {
+                        runs.append(start...end)
+                    }
+                    runStart = nil
+                    gapCount = 0
+                }
+            }
+        }
+        if let start = runStart {
+            var end = alphas.count - 1
+            while end > start && alphas[end] < alphaThreshold {
+                end -= 1
+            }
+            if end >= start {
+                runs.append(start...end)
+            }
+        }
+
+        let validRuns = runs.filter { ($0.upperBound - $0.lowerBound + 1) >= 12 }
+        guard let first = validRuns.first, let last = validRuns.last else {
+            return SystemIslandPixelMeasurement(hasSystemIsland: false, opaqueWidth: 0, rightEdgeFromCenter: 0)
+        }
+
+        let leftmost = first.lowerBound
+        let rightmost = last.upperBound
+        let spanWidth = CGFloat(rightmost - leftmost + 1)
+        let safeCutout = cutoutWidth.isFinite ? cutoutWidth : 59
+        let idleLimit = max(safeCutout, 59) + idleCutoutMargin
+        let hasSystemIsland = spanWidth > idleLimit
+        let rightEdgeFromCenter = max(0, CGFloat(rightmost) - CGFloat(alphas.count) * 0.5)
+        return SystemIslandPixelMeasurement(
+            hasSystemIsland: hasSystemIsland,
+            opaqueWidth: spanWidth,
+            rightEdgeFromCenter: rightEdgeFromCenter
+        )
+    }
+
+    public static func yieldBubbleOffsetX(
+        measuredRightEdge: CGFloat?,
+        presentationStyle: IslandPresentationStyle
+    ) -> CGFloat {
+        let fallback = presentationStyle == .legacyNotch
+            ? DynamicIslandGeometry.notchYieldLegacyBubbleOffsetX
+            : DynamicIslandGeometry.rightBubbleMusicOffsetX
+        if let edge = measuredRightEdge, edge.isFinite, edge > 0 {
+            let dynamic = edge + DynamicIslandGeometry.nativeIslandGap + DynamicIslandGeometry.rightBubbleDiameter * 0.5
+            return min(max(dynamic, fallback), maxYieldBubbleOffsetX)
+        }
+        return fallback
     }
 }
 

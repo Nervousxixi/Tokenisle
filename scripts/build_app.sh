@@ -24,51 +24,14 @@ if [ "$FALLBACK_VERSION" != "$APP_VERSION" ]; then
 fi
 echo "Version: $APP_VERSION"
 
-# Optional build flag: `TOKENISLE_GROKBOT=1 bash scripts/build_app.sh` (or `--grokbot`) compiles in
-# the optional Grok Bot usage platform. Unset, empty or 0 (the default) compiles it out.
-# Precedence: `--grokbot` / `--no-grokbot` > TOKENISLE_GROKBOT (an empty variable counts as unset,
-# the same as in Package.swift).
-ARG_FLAG=""
-for arg in "$@"; do
-    case "$arg" in
-        --grokbot) ARG_FLAG=1 ;;
-        --no-grokbot) ARG_FLAG=0 ;;
-        *) echo "error: unknown argument '$arg' (expected --grokbot or --no-grokbot)" >&2; exit 1 ;;
-    esac
-done
-TI_FLAG="$(printf '%s' "${TOKENISLE_GROKBOT:-}" | tr -d '[:space:]')"
-# FOCUSISLAND_GROKBOT and LUMEN_GROKBOT: the flag's names before the app was renamed (FocusIsland
-# 1.0, and before that LumenNotch); still read as fallbacks, in that order.
-FI_FLAG="$(printf '%s' "${FOCUSISLAND_GROKBOT:-}" | tr -d '[:space:]')"
-LG_FLAG="$(printf '%s' "${LUMEN_GROKBOT:-}" | tr -d '[:space:]')"
-if [ -z "${ARG_FLAG}${TI_FLAG}" ] && [ -n "${FI_FLAG}${LG_FLAG}" ]; then
-    echo "note: FOCUSISLAND_GROKBOT / LUMEN_GROKBOT are the flag's old names; use TOKENISLE_GROKBOT"
-fi
-RAW_FLAG="${ARG_FLAG:-${TI_FLAG:-${FI_FLAG:-${LG_FLAG}}}}"
-case "$(printf '%s' "$RAW_FLAG" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
-    ""|0|false|no|off) GROKBOT_FLAG=0 ;;
-    *) GROKBOT_FLAG=1 ;;
-esac
-unset LUMEN_GROKBOT FOCUSISLAND_GROKBOT
-export TOKENISLE_GROKBOT="$GROKBOT_FLAG"
-if [ "$GROKBOT_FLAG" = "1" ]; then
-    echo "Optional build flag TOKENISLE_GROKBOT: on (Grok Bot platform included)"
-else
-    echo "Optional build flag TOKENISLE_GROKBOT: off (Grok Bot platform compiled out)"
-fi
-
 echo "Building Tokenisle (Release)..."
 swift build -c release
 
-# The binary must match the flag: SwiftPM caches the evaluated manifest, so check the result
-# rather than trust that a flag change triggered a rebuild.
 BUILT_BINARY="$ROOT_DIR/.build/release/Tokenisle"
-if grep -q -a "api2.cursor.sh" "$BUILT_BINARY"; then BINARY_HAS_GROKBOT=1; else BINARY_HAS_GROKBOT=0; fi
-if [ "$BINARY_HAS_GROKBOT" != "$GROKBOT_FLAG" ]; then
-    echo "error: TOKENISLE_GROKBOT=$GROKBOT_FLAG but the built binary $([ "$BINARY_HAS_GROKBOT" = "1" ] && echo "contains" || echo "lacks") the Grok Bot code; run 'swift package clean' and build again" >&2
+if ! grep -q -a "api2.cursor.sh" "$BUILT_BINARY"; then
+    echo "error: built binary is missing expected Grok Bot support; run 'swift package clean' and build again" >&2
     exit 1
 fi
-echo "Verified: binary matches TOKENISLE_GROKBOT=$GROKBOT_FLAG"
 
 APP_DIR="$ROOT_DIR/build/Tokenisle.app"
 rm -rf "$APP_DIR"

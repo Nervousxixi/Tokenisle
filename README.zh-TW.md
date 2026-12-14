@@ -88,7 +88,7 @@ bash scripts/build_app.sh        # 建置 build/Tokenisle.app
 open build/Tokenisle.app
 ```
 
-> 預設建置包含 Claude、Antigravity、Gemini、ChatGPT、Muse 五個平台。可選的 Grok Bot（第六個平台）需要加上 `TOKENISLE_GROKBOT=1` 才會編譯進去，詳見 [docs/BUILDING.md](docs/BUILDING.md)。
+> 建置包含 Claude、Antigravity、Gemini、ChatGPT、Muse 與 Grok Bot 六個平台；全新安裝時 Grok Bot 預設關閉，可在「設定 › AI 用量」中開啟。
 
 ## 隱私
 

@@ -86,9 +86,9 @@ Modules (study timer, AI usage) and desktop entry points (island, menu bar, edge
 | Gemini | Loads gemini.google.com/usage in a hidden web view after you sign in once inside the app. |
 | ChatGPT | Reads (never writes) the token the Codex CLI / ChatGPT app keeps in `~/.codex/auth.json` and queries chatgpt.com's usage endpoint (5h / 7d windows). |
 | Muse | Loads muse.ai in a hidden web view after you sign in once inside the app, and reads the "% used" figure from the page. |
-| Grok Bot *(optional build flag only)* | Browser sign-in (PKCE) against cursor.com; tokens kept in the login keychain. |
+| Grok Bot *(off by default; opt-in in Settings)* | Browser sign-in (PKCE) against cursor.com; tokens kept in the login keychain. |
 
-- Grok Bot is behind the optional build flag `TOKENISLE_GROKBOT` and is **not included by default**. A default build monitors five platforms (Claude, Antigravity, Gemini, ChatGPT, Muse) and contains no Grok Bot code. Build with `TOKENISLE_GROKBOT=1` to add it as a sixth platform (see [Optional build flag](#optional-build-flag-grok-bot)).
+- Six platforms are built in (Claude, Antigravity, Gemini, ChatGPT, Muse, Grok Bot). On fresh installs, Grok Bot is disabled by default until you enable it in **Settings › AI Usage**.
 - 2×2 cards next to the timer, or one row per platform when only the usage module is on; drag to reorder.
 - Refresh every 1 / 3 / 5 / 10 min (default 3). Errors offer Retry (refetch only); only a missing sign-in opens a sign-in flow.
 
@@ -116,8 +116,6 @@ Modules (study timer, AI usage) and desktop entry points (island, menu bar, edge
    - Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Tokenisle.app`
 4. Tokenisle lives in the menu bar and the notch, not the Dock (see [First launch](#first-launch-and-permissions)).
 
-The download is the default build (five platforms, no Grok Bot). Prefer to build it yourself? Read on.
-
 ## Build and run
 
 ```bash
@@ -133,24 +131,14 @@ open build/Tokenisle.app
 - **Gatekeeper on first open**: a bundle you build yourself on your Mac normally opens directly. If you open a downloaded / quarantined `.app` and macOS blocks it, right-click the app → **Open** (or allow it in **System Settings › Privacy & Security › Open Anyway**), or run `xattr -dr com.apple.quarantine /path/to/Tokenisle.app` for a build you trust.
 - See [docs/BUILDING.md](docs/BUILDING.md) for full build details, Gatekeeper notes, versioning, and developer switches.
 
-### Optional build flag: Grok Bot
-
-The Grok Bot usage platform is compiled in only with the optional build flag `TOKENISLE_GROKBOT` (default: off).
-
-```bash
-TOKENISLE_GROKBOT=1 swift run TokenisleTestRunner   # self-tests with the flag on
-TOKENISLE_GROKBOT=1 bash scripts/build_app.sh        # app with Grok Bot (or: bash scripts/build_app.sh --grokbot)
-```
-
-With the flag off (unset, empty or `0`), the app has five platforms and no Grok Bot UI, settings, keychain access or network requests. With it on, Grok Bot appears as a sixth platform. `build_app.sh --grokbot` / `--no-grokbot` win over the variable. `build_app.sh` prints whether the flag is on or off and checks that the built binary matches.
-
 ## First launch and permissions
 
 - **No Dock icon**: Tokenisle is a menu bar app (`LSUIElement = true`) and does not appear in the Dock or `⌘Tab`. On first launch, a 3-page **Welcome Guide** lets you choose modules (**Study Timer + AI Usage** is pre-selected) and desktop entry points; reopen it anytime from **Settings › General**.
 - **Can't see the island?** Look at the top-center of your built-in display and the **Tokenisle** icon in the top-right menu bar. If the island is hidden while idle, turned off, or on a different display, click the menu bar icon, press `⌃⌥L` (default toggle shortcut, when enabled), or open **Settings › General** to check enabled **Entry Points**.
 - **Notifications** (optional): requested only the first time a notification banner is needed.
 - **Keychain** (AI usage module only): accessed through `/usr/bin/security`. macOS may ask once before reading Claude Code's item.
-- **Accessibility / Screen Recording / Camera / Microphone**: not needed (device in-use status is read as boolean metadata only; no audio, video, or screen pixels are captured).
+- **Accessibility / Camera / Microphone**: not needed (device in-use status is read as boolean metadata only; no audio or video is captured).
+- **Screen Recording** (optional, off by default): only requested if you opt into **Settings › Tokenisle › Enhanced Live Activity Avoidance**, which reads solely the alpha channel of `MenuBarAgent`'s top-center `360×44pt` strip (never user windows) to detect iPhone Live Activities such as phone calls.
 - **Launch at Login**: off by default (**Settings › General**). If you want to enable it, move `Tokenisle.app` to `/Applications` first — macOS may reject login items launched from `build/`.
 
 ## Privacy
@@ -164,10 +152,10 @@ Tokenisle has **no telemetry, analytics or server of its own**. Your study histo
 
 **Keychain items** (via `/usr/bin/security`):
 - `Claude Code-credentials` — read only.
-- `io.github.nervousxixi.Tokenisle.grokbot` / `oauth_tokens` — Grok Bot tokens: written on sign-in, read on refresh, deleted on Disconnect. Only in builds with the optional `TOKENISLE_GROKBOT` flag.
+- `io.github.nervousxixi.Tokenisle.grokbot` / `oauth_tokens` — Grok Bot tokens: written on sign-in, read on refresh, deleted on Disconnect (only when Grok Bot is enabled and connected).
 
 **Network** — only while the AI usage module is on, and only to the services themselves:
-`api.anthropic.com` (Claude), `claude.ai` (Claude backup source, only after you connect it, in a web view whose sign-in lives in the system WebKit store), `gemini.google.com` and `accounts.google.com` (Gemini, in a web view whose sign-in lives in the system WebKit store), `chatgpt.com` (ChatGPT, with the token read from `~/.codex/auth.json`), `muse.ai` (Muse, in a web view whose sign-in lives in the system WebKit store), `cursor.com` / `api2.cursor.sh` (Grok Bot, only in builds with the optional `TOKENISLE_GROKBOT` flag), `127.0.0.1` (local Antigravity server), plus whatever the `agy` CLI itself contacts. Usage results are kept in memory only.
+`api.anthropic.com` (Claude), `claude.ai` (Claude backup source, only after you connect it, in a web view whose sign-in lives in the system WebKit store), `gemini.google.com` and `accounts.google.com` (Gemini, in a web view whose sign-in lives in the system WebKit store), `chatgpt.com` (ChatGPT, with the token read from `~/.codex/auth.json`), `muse.ai` (Muse, in a web view whose sign-in lives in the system WebKit store), `cursor.com` / `api2.cursor.sh` (Grok Bot, only when enabled and signed in), `127.0.0.1` (local Antigravity server), plus whatever the `agy` CLI itself contacts. Usage results are kept in memory only.
 
 **Processes it starts** — `/usr/bin/security` (keychain), `agy`, `/bin/ps` and `/usr/sbin/lsof` (Antigravity, AI usage on only), and one `/usr/bin/osascript` helper that reports the system Now Playing state (it runs while the app runs and quits with it).
 
@@ -179,7 +167,7 @@ Turning the AI usage module off stops all polling, keychain reads and network re
 
 - Island sizes and offsets were calibrated on one 14" OLED-cutout MacBook Pro; other displays may be slightly off. Screens without a cutout show a floating pill at the top center.
 - Now Playing detection relies on Apple's private MediaRemote framework (through `osascript`) and may break in future macOS versions.
-- All AI providers (five by default, six with the optional `TOKENISLE_GROKBOT` flag) depend on undocumented endpoints or page structure and can break or rate-limit (e.g. HTTP 429) at any time.
+- All six AI providers depend on undocumented endpoints or page structure and can break or rate-limit (e.g. HTTP 429) at any time.
 - Release downloads are ad-hoc signed, not notarized; macOS asks you to allow the first launch (see [Download](#download)).
 
 ## Contributing

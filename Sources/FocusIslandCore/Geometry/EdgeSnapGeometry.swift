@@ -252,6 +252,121 @@ public struct EdgeSnapGeometry {
         )
     }
 
+    public static func sideDockShapeWidth(for style: EdgeHUDStyle) -> CGFloat {
+        style == .compactRailDock ? 44 : sideDockShapeWidth
+    }
+
+    public static func sideDockEdgeInset(for style: EdgeHUDStyle) -> CGFloat {
+        switch style {
+        case .floatingPillDock, .obsidianMinimalDock, .compactRailDock: return 8
+        case .sideGlassDock, .minimalStrip: return 0
+        }
+    }
+
+    public static func sideDockPanelWidth(for style: EdgeHUDStyle) -> CGFloat {
+        switch style {
+        case .floatingPillDock, .obsidianMinimalDock: return 74
+        case .compactRailDock: return 62
+        case .sideGlassDock, .minimalStrip: return sideDockPanelWidth
+        }
+    }
+
+    public static func sideDockBadgeDiameter(for style: EdgeHUDStyle) -> CGFloat {
+        style == .compactRailDock ? 30 : sideDockBadgeDiameter
+    }
+
+    public static func sideDockItemHeight(for style: EdgeHUDStyle) -> CGFloat {
+        style == .compactRailDock ? 32 : sideDockItemHeight
+    }
+
+    public static func sideDockItemSpacing(for style: EdgeHUDStyle) -> CGFloat {
+        switch style {
+        case .floatingPillDock, .obsidianMinimalDock: return 10
+        case .sideGlassDock, .compactRailDock, .minimalStrip: return sideDockItemSpacing
+        }
+    }
+
+    public static func sideDockVerticalInset(for style: EdgeHUDStyle) -> CGFloat {
+        switch style {
+        case .sideGlassDock, .minimalStrip: return sideDockFilletRadius + sideDockVerticalPadding
+        case .floatingPillDock, .obsidianMinimalDock: return 14
+        case .compactRailDock: return 12
+        }
+    }
+
+    public static func sideDockDividerBlockHeight(for style: EdgeHUDStyle) -> CGFloat {
+        switch style {
+        case .sideGlassDock, .minimalStrip: return 0
+        case .floatingPillDock, .obsidianMinimalDock: return 10
+        case .compactRailDock: return 8
+        }
+    }
+
+    public static func sideDockHeight(platformCount: Int, style: EdgeHUDStyle) -> CGFloat {
+        if style == .sideGlassDock || style == .minimalStrip {
+            return sideDockHeight(platformCount: platformCount)
+        }
+        let count = CGFloat(clampedSideDockPlatformCount(platformCount))
+        let pad = sideDockVerticalInset(for: style)
+        let badge = sideDockBadgeDiameter(for: style)
+        let spacing = sideDockItemSpacing(for: style)
+        let itemH = sideDockItemHeight(for: style)
+        let divider: CGFloat = count > 0 ? sideDockDividerBlockHeight(for: style) : 0
+        return 2 * pad + badge + divider + count * (spacing + itemH)
+    }
+
+    public static func sideDockItemMidY(index: Int, style: EdgeHUDStyle) -> CGFloat {
+        if style == .sideGlassDock || style == .minimalStrip {
+            return sideDockItemMidY(index: index)
+        }
+        let i = CGFloat(max(index, 0))
+        let itemsTop = sideDockVerticalInset(for: style)
+            + sideDockBadgeDiameter(for: style)
+            + sideDockDividerBlockHeight(for: style)
+        let spacing = sideDockItemSpacing(for: style)
+        let itemH = sideDockItemHeight(for: style)
+        let ringDiameter: CGFloat = style == .compactRailDock ? 32 : sideDockBadgeDiameter
+        return itemsTop + (i + 1) * spacing + i * itemH + ringDiameter * 0.5
+    }
+
+    public static func sideDockItemIndex(
+        atDistanceFromTop distance: CGFloat,
+        platformCount: Int,
+        style: EdgeHUDStyle
+    ) -> Int? {
+        if style == .sideGlassDock || style == .minimalStrip {
+            return sideDockItemIndex(atDistanceFromTop: distance, platformCount: platformCount)
+        }
+        let count = clampedSideDockPlatformCount(platformCount)
+        let itemsTop = sideDockVerticalInset(for: style)
+            + sideDockBadgeDiameter(for: style)
+            + sideDockDividerBlockHeight(for: style)
+        let spacing = sideDockItemSpacing(for: style)
+        let itemH = sideDockItemHeight(for: style)
+        let start = itemsTop + spacing * 0.5
+        guard count > 0, distance.isFinite, distance >= start else { return nil }
+        let index = Int((distance - start) / (itemH + spacing))
+        return index < count ? index : nil
+    }
+
+    public static func sideDockFrame(
+        edge: DockEdge,
+        anchorRatio: CGFloat,
+        platformCount: Int,
+        visibleFrame: CGRect,
+        style: EdgeHUDStyle
+    ) -> CGRect {
+        edgeAttachedFrame(
+            edge: edge,
+            anchorRatio: anchorRatio,
+            size: CGSize(
+                width: sideDockPanelWidth(for: style),
+                height: sideDockHeight(platformCount: platformCount, style: style)
+            ),
+            visibleFrame: visibleFrame
+        )
+    }
+
     /// Width of the window left on the edge while the side glass dock is tucked away: the strip
     /// plus a little room so the pointer finds it.
     public static let sideDockTuckedWidth: CGFloat = 8
@@ -327,6 +442,228 @@ public struct EdgeSnapGeometry {
     public static func sideDockTopInset(windowFrame: CGRect, dockFrame: CGRect) -> CGFloat {
         let inset = windowFrame.maxY - dockFrame.maxY
         return inset.isFinite ? max(0, inset) : 0
+    }
+
+    public struct CollapsedDragPlacement: Equatable, Sendable {
+        public let edge: DockEdge
+        public let anchorRatio: CGFloat
+        public let frame: CGRect
+
+        public init(edge: DockEdge, anchorRatio: CGFloat, frame: CGRect) {
+            self.edge = edge
+            self.anchorRatio = anchorRatio
+            self.frame = frame
+        }
+    }
+
+    /// Computes the docked edge, normalized vertical anchor ratio (`0...1`), and exact window frame
+    /// while dragging a collapsed edge panel (side glass dock or minimal strip).
+    /// Hugs left or right edge of `visibleFrame` (flipping sides across `visibleFrame.midX`) and
+    /// clamps vertically with the same 12pt top/bottom clearance as `edgeAttachedFrame` so release
+    /// produces zero jump.
+    public static func collapsedDragPlacement(
+        mouseLocation: CGPoint,
+        grabOffsetY: CGFloat,
+        panelSize: CGSize,
+        visibleFrame: CGRect
+    ) -> CollapsedDragPlacement {
+        let edge: DockEdge = mouseLocation.x < visibleFrame.midX ? .left : .right
+        let minY = visibleFrame.minY + 12
+        let maxY = max(minY, visibleFrame.maxY - panelSize.height - 12)
+        let rawY = (mouseLocation.y.isFinite && grabOffsetY.isFinite) ? (mouseLocation.y - grabOffsetY) : minY
+        let clampedY = min(max(rawY, minY), maxY)
+        let span = maxY - minY
+        let ratio: CGFloat = span > 0 ? min(max((clampedY - minY) / span, 0), 1) : 0
+        let x: CGFloat = edge.isLeftSide ? visibleFrame.minX : visibleFrame.maxX - panelSize.width
+        return CollapsedDragPlacement(
+            edge: edge,
+            anchorRatio: ratio,
+            frame: CGRect(x: x, y: clampedY, width: panelSize.width, height: panelSize.height)
+        )
+    }
+
+    public struct SidebarSpringState: Equatable, Sendable {
+        public var position: CGPoint
+        public var velocity: CGPoint
+        public var edge: DockEdge
+        public var isDetached: Bool
+
+        public init(position: CGPoint, velocity: CGPoint, edge: DockEdge, isDetached: Bool) {
+            self.position = position
+            self.velocity = velocity
+            self.edge = edge
+            self.isDetached = isDetached
+        }
+    }
+
+    public struct SidebarDragTarget: Equatable, Sendable {
+        public let origin: CGPoint
+        public let edge: DockEdge
+        public let isDetached: Bool
+
+        public init(origin: CGPoint, edge: DockEdge, isDetached: Bool) {
+            self.origin = origin
+            self.edge = edge
+            self.isDetached = isDetached
+        }
+    }
+
+    /// Asymptotic rubber-band resistance: preserves sign and approaches `limit` smoothly.
+    public static func rubberBand(_ delta: CGFloat, limit: CGFloat) -> CGFloat {
+        guard delta.isFinite, limit.isFinite, limit > 0 else { return 0 }
+        let absD = abs(delta)
+        let scaled = absD * 0.35
+        let resisted = (scaled * limit) / (scaled + limit)
+        return delta >= 0 ? resisted : -resisted
+    }
+
+    /// Computes the spring target origin, docked edge, and detach state while dragging a collapsed
+    /// sidebar or edge strip.
+    /// - When attached, pulling inward up to `peelDistance` (64pt) stretches with rubber-band
+    ///   resistance; pulling past 64pt peels the sidebar off the edge into a floating pill.
+    /// - When detached, approaching within `reattachDistance` (26pt) of either screen edge snaps
+    ///   it back onto that edge.
+    public static func sidebarDragTarget(
+        mouseLocation: CGPoint,
+        grabOffset: CGPoint,
+        panelSize: CGSize,
+        visibleFrame: CGRect,
+        currentEdge: DockEdge,
+        currentlyDetached: Bool
+    ) -> SidebarDragTarget {
+        let leftX = visibleFrame.minX
+        let rightX = visibleFrame.maxX - panelSize.width
+        let minY = visibleFrame.minY + 12
+        let maxY = max(minY, visibleFrame.maxY - panelSize.height - 12)
+        let peelDistance: CGFloat = 64
+        let reattachDistance: CGFloat = 26
+
+        func rubberBandY(_ y: CGFloat) -> CGFloat {
+            if y < minY { return minY + rubberBand(y - minY, limit: 26) }
+            if y > maxY { return maxY + rubberBand(y - maxY, limit: 26) }
+            return y
+        }
+
+        let fallbackX = currentEdge.isLeftSide ? leftX : rightX
+        let rawX = (mouseLocation.x.isFinite && grabOffset.x.isFinite) ? (mouseLocation.x - grabOffset.x) : fallbackX
+        let rawY = (mouseLocation.y.isFinite && grabOffset.y.isFinite) ? (mouseLocation.y - grabOffset.y) : minY
+
+        if !currentlyDetached {
+            let pullInward = currentEdge.isLeftSide ? max(0, rawX - leftX) : max(0, rightX - rawX)
+            if pullInward > peelDistance {
+                let edge: DockEdge = (rawX + panelSize.width * 0.5 < visibleFrame.midX) ? .left : .right
+                let clampedX = min(max(rawX, leftX), rightX)
+                let freeMaxY = max(visibleFrame.minY, visibleFrame.maxY - panelSize.height)
+                let clampedY = min(max(rawY, visibleFrame.minY), freeMaxY)
+                return SidebarDragTarget(
+                    origin: CGPoint(x: clampedX, y: clampedY),
+                    edge: edge,
+                    isDetached: true
+                )
+            }
+            let give = rubberBand(pullInward, limit: 16)
+            let x = currentEdge.isLeftSide ? (leftX + give) : (rightX - give)
+            return SidebarDragTarget(
+                origin: CGPoint(x: x, y: rubberBandY(rawY)),
+                edge: currentEdge,
+                isDetached: false
+            )
+        } else {
+            if rawX - leftX <= reattachDistance {
+                return SidebarDragTarget(
+                    origin: CGPoint(x: leftX, y: rubberBandY(rawY)),
+                    edge: .left,
+                    isDetached: false
+                )
+            }
+            if rightX - rawX <= reattachDistance {
+                return SidebarDragTarget(
+                    origin: CGPoint(x: rightX, y: rubberBandY(rawY)),
+                    edge: .right,
+                    isDetached: false
+                )
+            }
+            let edge: DockEdge = (rawX + panelSize.width * 0.5 < visibleFrame.midX) ? .left : .right
+            let clampedX = min(max(rawX, leftX), rightX)
+            let freeMaxY = max(visibleFrame.minY, visibleFrame.maxY - panelSize.height)
+            let clampedY = min(max(rawY, visibleFrame.minY), freeMaxY)
+            return SidebarDragTarget(
+                origin: CGPoint(x: clampedX, y: clampedY),
+                edge: edge,
+                isDetached: true
+            )
+        }
+    }
+
+    /// Projects release velocity forward to pick the landing edge and clamped vertical anchor.
+    public static func sidebarReleaseTarget(
+        position: CGPoint,
+        velocity: CGPoint,
+        panelSize: CGSize,
+        visibleFrame: CGRect
+    ) -> CollapsedDragPlacement {
+        let vx = velocity.x.isFinite ? velocity.x : 0
+        let vy = velocity.y.isFinite ? velocity.y : 0
+        let px = position.x.isFinite ? position.x : visibleFrame.minX
+        let py = position.y.isFinite ? position.y : visibleFrame.minY + 12
+
+        let projectedCenterX = px + panelSize.width * 0.5 + vx * 0.16
+        let projectedMinY = py + vy * 0.10
+        let edge: DockEdge = projectedCenterX < visibleFrame.midX ? .left : .right
+
+        let minY = visibleFrame.minY + 12
+        let maxY = max(minY, visibleFrame.maxY - panelSize.height - 12)
+        let clampedY = min(max(projectedMinY, minY), maxY)
+        let span = maxY - minY
+        let ratio: CGFloat = span > 0 ? min(max((clampedY - minY) / span, 0), 1) : 0
+        let x: CGFloat = edge.isLeftSide ? visibleFrame.minX : visibleFrame.maxX - panelSize.width
+        return CollapsedDragPlacement(
+            edge: edge,
+            anchorRatio: ratio,
+            frame: CGRect(x: x, y: clampedY, width: panelSize.width, height: panelSize.height)
+        )
+    }
+
+    /// Sub-stepped symplectic Euler spring integrator for 120Hz CADisplayLink updates.
+    public static func stepSidebarSpring(
+        position: CGPoint,
+        velocity: CGPoint,
+        target: CGPoint,
+        stiffness: CGFloat,
+        damping: CGFloat,
+        dt: CGFloat
+    ) -> (position: CGPoint, velocity: CGPoint) {
+        let clampedDt = dt.isFinite ? min(max(dt, 0.001), 0.033) : (1.0 / 120.0)
+        let maxStep: CGFloat = 1.0 / 240.0
+        let steps = max(1, Int(ceil(clampedDt / maxStep)))
+        let step = clampedDt / CGFloat(steps)
+
+        var x = position.x.isFinite ? position.x : target.x
+        var y = position.y.isFinite ? position.y : target.y
+        var vx = velocity.x.isFinite ? velocity.x : 0
+        var vy = velocity.y.isFinite ? velocity.y : 0
+
+        for _ in 0..<steps {
+            let ax = stiffness * (target.x - x) - damping * vx
+            let ay = stiffness * (target.y - y) - damping * vy
+            vx += ax * step
+            vy += ay * step
+            x += vx * step
+            y += vy * step
+        }
+        return (CGPoint(x: x, y: y), CGPoint(x: vx, y: vy))
+    }
+
+    public static func isSidebarSpringSettled(
+        position: CGPoint,
+        velocity: CGPoint,
+        target: CGPoint
+    ) -> Bool {
+        guard position.x.isFinite, position.y.isFinite, velocity.x.isFinite, velocity.y.isFinite else {
+            return true
+        }
+        return hypot(target.x - position.x, target.y - position.y) < 0.35
+            && hypot(velocity.x, velocity.y) < 5
     }
 
     /// The platform detail card's frame: on the inner side of the dock, centred on the hovered

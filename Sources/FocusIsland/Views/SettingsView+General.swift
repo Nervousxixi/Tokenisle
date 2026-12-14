@@ -118,24 +118,12 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
             }
         }
 
-        Picker(t("停靠位置", "Edge Side"), selection: $themeManager.surfaces.floatingHUDEdgeSide) {
-            ForEach(EdgeDockSide.allCases, id: \.self) { side in
-                Text(side.displayName(language: lang)).tag(side)
-            }
-        }
-        .pickerStyle(.segmented)
-
-        HStack(spacing: 10) {
-            Text(t("垂直位置", "Vertical Position"))
-            Slider(value: $themeManager.surfaces.floatingHUDVerticalPosition, in: 0...1) {
-                EmptyView()
-            } minimumValueLabel: {
-                Text(t("底部", "Bottom")).font(.caption).foregroundStyle(.secondary)
-            } maximumValueLabel: {
-                Text(t("顶部", "Top")).font(.caption).foregroundStyle(.secondary)
-            }
-            .labelsHidden()
-        }
+        Text(t(
+            "直接拖动侧边栏即可上下调整位置，向内拉脱可切换到屏幕另一侧。",
+            "Drag the sidebar directly up/down to reposition, or pull inward to switch screen edges."
+        ))
+        .font(.caption)
+        .foregroundStyle(.secondary)
 
         if themeManager.surfaces.floatingHUDStyle == .minimalStrip {
             HStack(spacing: 10) {
@@ -154,7 +142,7 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
             }
         }
 
-        if themeManager.surfaces.floatingHUDStyle == .sideGlassDock {
+        if themeManager.surfaces.floatingHUDStyle.isSideDock {
             Toggle(
                 t("鼠标离开时自动收进屏幕边缘", "Auto-Hide When Not Hovered"),
                 isOn: $themeManager.surfaces.sideDockAutoHide

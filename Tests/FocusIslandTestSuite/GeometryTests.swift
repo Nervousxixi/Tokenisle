@@ -242,7 +242,7 @@ extension TokenisleTestRunner {
 
         // 19. Edge HUD customization: style / side enums and the new SurfaceSettings fields
         do {
-            check(EdgeHUDStyle.allCases == [.minimalStrip, .sideGlassDock], "two edge HUD styles, strip first")
+            check(EdgeHUDStyle.allCases == [.minimalStrip, .sideGlassDock, .floatingPillDock, .obsidianMinimalDock, .compactRailDock], "five edge HUD styles, strip first")
             check(EdgeHUDStyle(rawValue: "sideGlassDock") == .sideGlassDock && EdgeHUDStyle(rawValue: "hologram") == nil, "edge HUD style raw values")
             check(EdgeHUDStyle.minimalStrip.displayName(language: .zhHans) == "极简呼吸条" && EdgeHUDStyle.sideGlassDock.displayName(language: .zhHans) == "侧边玻璃停靠栏", "edge HUD style names (Chinese)")
             check(EdgeHUDStyle.minimalStrip.displayName(language: .english) == "Minimal Strip" && EdgeHUDStyle.sideGlassDock.displayName(english: true) == "Side Glass Dock", "edge HUD style names (English)")
@@ -561,6 +561,186 @@ extension TokenisleTestRunner {
             check(UsageGridGeometry.targetIndex(for: CGPoint(x: 20, y: 20), dragging: .claude, orderedPlatforms: order, frames: frames) == nil, "targetIndex ignores pointer still inside dragged card's own slot")
             check(UsageGridGeometry.targetIndex(for: CGPoint(x: 200, y: 20), dragging: .claude, orderedPlatforms: order, frames: frames) == 1, "targetIndex picks antigravity when dragging claude onto slot 1")
             check(UsageGridGeometry.targetIndex(for: CGPoint(x: 200, y: 90), dragging: .claude, orderedPlatforms: order, frames: frames) == 2, "targetIndex picks full-width bottom gemini card")
+        }
+
+        // Direct collapsed sidebar / strip drag placement
+        do {
+            let vis = CGRect(x: 0, y: 0, width: 1512, height: 900)
+            let dockSize = CGSize(width: EdgeSnapGeometry.sideDockPanelWidth, height: EdgeSnapGeometry.sideDockHeight(platformCount: 3))
+
+            let rightSide = EdgeSnapGeometry.collapsedDragPlacement(
+                mouseLocation: CGPoint(x: 900, y: 400),
+                grabOffsetY: 50,
+                panelSize: dockSize,
+                visibleFrame: vis
+            )
+            check(rightSide.edge == .right && rightSide.frame.maxX == vis.maxX, "drag past midX snaps to right edge")
+
+            let leftSide = EdgeSnapGeometry.collapsedDragPlacement(
+                mouseLocation: CGPoint(x: 200, y: 400),
+                grabOffsetY: 50,
+                panelSize: dockSize,
+                visibleFrame: vis
+            )
+            check(leftSide.edge == .left && leftSide.frame.minX == vis.minX, "drag left of midX snaps to left edge")
+
+            let bottomClamp = EdgeSnapGeometry.collapsedDragPlacement(
+                mouseLocation: CGPoint(x: 20, y: -50),
+                grabOffsetY: 20,
+                panelSize: dockSize,
+                visibleFrame: vis
+            )
+            check(bottomClamp.frame.minY == vis.minY + 12 && bottomClamp.anchorRatio == 0, "drag clamps to 12pt above bottom with ratio 0")
+
+            let topClamp = EdgeSnapGeometry.collapsedDragPlacement(
+                mouseLocation: CGPoint(x: 20, y: 950),
+                grabOffsetY: 20,
+                panelSize: dockSize,
+                visibleFrame: vis
+            )
+            check(topClamp.frame.maxY == vis.maxY - 12 && topClamp.anchorRatio == 1, "drag clamps to 12pt below top with ratio 1")
+
+            let roundTrip = EdgeSnapGeometry.sideDockFrame(
+                edge: leftSide.edge,
+                anchorRatio: leftSide.anchorRatio,
+                platformCount: 3,
+                visibleFrame: vis,
+                width: EdgeSnapGeometry.sideDockPanelWidth
+            )
+            check(abs(roundTrip.minY - leftSide.frame.minY) < 0.01 && roundTrip.minX == leftSide.frame.minX, "collapsedDragPlacement round-trips identically with sideDockFrame")
+
+            let safeNaN = EdgeSnapGeometry.collapsedDragPlacement(
+                mouseLocation: CGPoint(x: 100, y: CGFloat.nan),
+                grabOffsetY: CGFloat.nan,
+                panelSize: dockSize,
+                visibleFrame: vis
+            )
+            check(safeNaN.frame.minY.isFinite && safeNaN.anchorRatio.isFinite, "non-finite drag inputs stay finite")
+        }
+
+        // 120Hz spring & rubber-band sidebar drag physics
+        do {
+            let vis = CGRect(x: 0, y: 0, width: 1512, height: 900)
+            let dockSize = CGSize(width: EdgeSnapGeometry.sideDockPanelWidth, height: EdgeSnapGeometry.sideDockHeight(platformCount: 3))
+
+            // rubberBand: zero, sign, monotonic, strictly bounded below limit, NaN safe
+            check(EdgeSnapGeometry.rubberBand(0, limit: 16) == 0, "rubberBand(0) == 0")
+            let rb10 = EdgeSnapGeometry.rubberBand(10, limit: 16)
+            let rb100 = EdgeSnapGeometry.rubberBand(100, limit: 16)
+            let rbNeg = EdgeSnapGeometry.rubberBand(-40, limit: 16)
+            check(rb10 > 0 && rb100 > rb10 && rb100 < 16, "rubberBand grows monotonically and stays strictly below limit")
+            check(rbNeg < 0 && rbNeg > -16, "rubberBand preserves negative sign")
+            check(EdgeSnapGeometry.rubberBand(.nan, limit: 16) == 0 && EdgeSnapGeometry.rubberBand(10, limit: 0) == 0, "rubberBand handles NaN and non-positive limit safely")
+
+            // sidebarDragTarget: small inward pull (< 64pt) stays attached with rubber-band X give
+            let pull30 = EdgeSnapGeometry.sidebarDragTarget(
+                mouseLocation: CGPoint(x: 50, y: 400),
+                grabOffset: CGPoint(x: 20, y: 50),
+                panelSize: dockSize,
+                visibleFrame: vis,
+                currentEdge: .left,
+                currentlyDetached: false
+            )
+            check(!pull30.isDetached && pull30.edge == .left && pull30.origin.x > vis.minX && pull30.origin.x < vis.minX + 16, "small inward pull stays attached with rubber-band X give")
+
+            // sidebarDragTarget: pulling past 64pt peels off into floating pill
+            let peel80 = EdgeSnapGeometry.sidebarDragTarget(
+                mouseLocation: CGPoint(x: 100, y: 400),
+                grabOffset: CGPoint(x: 20, y: 50),
+                panelSize: dockSize,
+                visibleFrame: vis,
+                currentEdge: .left,
+                currentlyDetached: false
+            )
+            check(peel80.isDetached && abs(peel80.origin.x - 80) < 0.01, "pulling past 64pt detaches from edge")
+
+            // sidebarDragTarget: while detached, approaching within 26pt of opposite edge re-attaches
+            let nearRight = EdgeSnapGeometry.sidebarDragTarget(
+                mouseLocation: CGPoint(x: vis.maxX - dockSize.width + 10, y: 400),
+                grabOffset: CGPoint(x: 20, y: 50),
+                panelSize: dockSize,
+                visibleFrame: vis,
+                currentEdge: .right,
+                currentlyDetached: true
+            )
+            check(!nearRight.isDetached && nearRight.edge == .right && nearRight.origin.x == vis.maxX - dockSize.width, "approaching within 26pt of opposite edge re-attaches cleanly")
+
+            // sidebarDragTarget: vertical overscroll applies rubber-band rather than hard brick-wall
+            let overTop = EdgeSnapGeometry.sidebarDragTarget(
+                mouseLocation: CGPoint(x: 20, y: 980),
+                grabOffset: CGPoint(x: 20, y: 50),
+                panelSize: dockSize,
+                visibleFrame: vis,
+                currentEdge: .left,
+                currentlyDetached: false
+            )
+            let normalMaxY = vis.maxY - dockSize.height - 12
+            check(overTop.origin.y > normalMaxY && overTop.origin.y < normalMaxY + 26, "vertical overscroll stretches with rubber-band resistance")
+
+            // sidebarReleaseTarget: flicking leftward with velocity crosses midX and lands on .left
+            let flickLeft = EdgeSnapGeometry.sidebarReleaseTarget(
+                position: CGPoint(x: 820, y: 400),
+                velocity: CGPoint(x: -1500, y: 0),
+                panelSize: dockSize,
+                visibleFrame: vis
+            )
+            check(flickLeft.edge == .left && flickLeft.frame.minX == vis.minX, "flicking leftward across midX lands on left edge")
+
+            let gentleRight = EdgeSnapGeometry.sidebarReleaseTarget(
+                position: CGPoint(x: vis.maxX - dockSize.width, y: 350),
+                velocity: CGPoint(x: 0, y: 20),
+                panelSize: dockSize,
+                visibleFrame: vis
+            )
+            let roundTrip = EdgeSnapGeometry.sideDockFrame(
+                edge: gentleRight.edge,
+                anchorRatio: gentleRight.anchorRatio,
+                platformCount: 3,
+                visibleFrame: vis,
+                width: EdgeSnapGeometry.sideDockPanelWidth
+            )
+            check(gentleRight.edge == .right && abs(roundTrip.minY - gentleRight.frame.minY) < 0.01 && roundTrip.minX == gentleRight.frame.minX, "gentle release round-trips identically with sideDockFrame")
+
+            // stepSidebarSpring + isSidebarSpringSettled: 120Hz convergence
+            var pos = CGPoint(x: 1400, y: 100)
+            var vel = CGPoint.zero
+            let target = CGPoint(x: 0, y: 500)
+            for _ in 0..<120 {
+                let stepped = EdgeSnapGeometry.stepSidebarSpring(
+                    position: pos,
+                    velocity: vel,
+                    target: target,
+                    stiffness: 300,
+                    damping: 29,
+                    dt: 1.0 / 120.0
+                )
+                pos = stepped.position
+                vel = stepped.velocity
+            }
+            check(pos.x.isFinite && pos.y.isFinite && hypot(target.x - pos.x, target.y - pos.y) < 0.5, "120Hz spring converges within 0.5pt in 1 second")
+            check(EdgeSnapGeometry.isSidebarSpringSettled(position: pos, velocity: vel, target: target), "spring reports settled after convergence")
+        }
+
+        // Five EdgeHUDStyle options and style-aware dock geometry
+        do {
+            check(EdgeHUDStyle.allCases.count == 5 && !EdgeHUDStyle.minimalStrip.isSideDock, "five EdgeHUDStyle cases; minimalStrip is not a side dock")
+            let dockStyles: [EdgeHUDStyle] = [.sideGlassDock, .floatingPillDock, .obsidianMinimalDock, .compactRailDock]
+            check(dockStyles.allSatisfy { $0.isSideDock && !$0.displayName(english: true).isEmpty && !$0.displayName(english: false).isEmpty }, "all four dock styles report isSideDock and have EN/ZH names")
+
+            for s in dockStyles {
+                var settings = SurfaceSettings()
+                settings.floatingHUDStyle = s
+                check(settings.sideDockAutoHideControlEnabled && !settings.floatingHUDInvisibleEdgeControlEnabled, "\(s.rawValue) enables auto-hide and disables minimal-strip invisible-when-idle")
+
+                for idx in 0..<5 {
+                    let midY = EdgeSnapGeometry.sideDockItemMidY(index: idx, style: s)
+                    check(EdgeSnapGeometry.sideDockItemIndex(atDistanceFromTop: midY, platformCount: 5, style: s) == idx, "\(s.rawValue) ring \(idx) midY maps back to index \(idx)")
+                }
+                check(EdgeSnapGeometry.sideDockItemIndex(atDistanceFromTop: 10, platformCount: 5, style: s) == nil, "\(s.rawValue) badge area is not a platform ring")
+            }
+
+            check(EdgeSnapGeometry.sideDockShapeWidth(for: .compactRailDock) == 44 && EdgeSnapGeometry.sideDockPanelWidth(for: .compactRailDock) < EdgeSnapGeometry.sideDockPanelWidth(for: .floatingPillDock), "compact rail is narrower than floating pill")
+            check(EdgeSnapGeometry.sideDockHeight(platformCount: 4, style: .compactRailDock) < EdgeSnapGeometry.sideDockHeight(platformCount: 4, style: .floatingPillDock), "compact rail is shorter than floating pill")
         }
     }
 }

@@ -43,12 +43,14 @@ Because the optional AI usage monitor interacts with local credentials and exter
 
 ### 1. Local Credentials & macOS Keychain
 
+- **Optional Screen Recording** (off by default): Tokenisle never requests Screen Recording unless the user explicitly enables **Settings › Tokenisle › Enhanced Live Activity Avoidance**, which uses `ScreenCaptureKit` (`desktopIndependentWindow`) solely on `MenuBarAgent`'s top-center `360×44pt` strip and reads only its alpha channel (never user windows).
+
 Keychain access is performed via `/usr/bin/security` rather than linking directly against the Security framework for item ACLs, because ad-hoc signed rebuilds change code identity on every build. Secrets written by Tokenisle are passed over `stdin` (`security -i`) so they do not appear in process command-line arguments.
 
 | Credential / Store | Access | Purpose |
 |---|---|---|
 | Login Keychain: `Claude Code-credentials` | **Read-only** | Reads the existing OAuth access token saved by Claude Code when the AI usage module is enabled. Never modified or written by Tokenisle. |
-| Login Keychain: `<keychain-service-grokbot>` / `oauth_tokens` | **Read / Write / Delete** | Stores PKCE OAuth tokens issued during Grok Bot sign-in; read on refresh; deleted immediately on **Disconnect**. Only in builds with the optional `TOKENISLE_GROKBOT` build flag (off by default); a default build never reads or writes this item. |
+| Login Keychain: `<keychain-service-grokbot>` / `oauth_tokens` | **Read / Write / Delete** | Stores PKCE OAuth tokens issued during Grok Bot sign-in; read on refresh; deleted immediately on **Disconnect**. Disabled by default on fresh installs until enabled in **Settings › AI Usage**. |
 | `~/.codex/auth.json` (written by the Codex CLI / ChatGPT app) | **Read-only** | Reads the existing ChatGPT OAuth access token (and account id, if present) to query ChatGPT usage when the AI usage module and the ChatGPT platform are enabled. Never created, refreshed, or rewritten by Tokenisle. **Connect** on ChatGPT only opens the ChatGPT app (or its usage page in your browser); nothing is signed in from Tokenisle. |
 | macOS WebKit default data store (`WKWebsiteDataStore.default()`) | **WebView session** | Holds your Google sign-in session for the embedded Gemini usage `WKWebView`, and your Muse sign-in session for the embedded Muse sign-in window and hidden Muse usage `WKWebView`. Cookies are managed by WebKit and are not exported by Tokenisle. |
 | Antigravity local language server `--csrf_token` | **In-memory fallback read** | If `agy usage --json` does not return usage, Tokenisle inspects running Antigravity `language_server` process arguments via `/bin/ps` and listening TCP ports via `/usr/sbin/lsof` to query the local server over loopback (`127.0.0.1`). |
@@ -65,7 +67,7 @@ Tokenisle makes **zero network requests** while the AI usage module is turned of
 | Gemini | `https://gemini.google.com/usage`, `https://accounts.google.com` | Loaded inside a `WKWebView` (hidden during background refresh; torn down when the AI usage module is turned off). |
 | ChatGPT | `https://chatgpt.com/backend-api/wham/usage` | Sends the OAuth bearer token from `~/.codex/auth.json` over HTTPS (read-only `GET`). Not a documented public API. |
 | Muse | `https://muse.ai/?settings_tab=general` (plus whatever that page and its sign-in flow load) | Loaded inside a `WKWebView` (the visible sign-in window, or hidden during background refresh; torn down when the AI usage module is turned off). Injected scripts only read the page's own usage responses and the "% used" text; nothing is sent elsewhere. |
-| Grok Bot | `https://cursor.com/loginDeepControl`, `https://api2.cursor.sh` (`/auth/poll`, `/oauth/token`, `/aiserver.v1.DashboardService/GetSandUsageStatus`) | Browser PKCE OAuth sign-in and HTTPS RPC calls. Only in builds with the optional `TOKENISLE_GROKBOT` build flag (off by default); a default build contains no code for these endpoints. |
+| Grok Bot | `https://cursor.com/loginDeepControl`, `https://api2.cursor.sh` (`/auth/poll`, `/oauth/token`, `/aiserver.v1.DashboardService/GetSandUsageStatus`) | Browser PKCE OAuth sign-in and HTTPS RPC calls. Disabled by default on fresh installs until enabled and signed in via **Settings › AI Usage**. |
 | Antigravity | `https://127.0.0.1:<port>/exa.language_server_pb.LanguageServerService/GetUserStatus` (plus any endpoints contacted directly by the local `agy` CLI) | Loopback-only (`NSAllowsLocalNetworking = true`). Self-signed TLS trust is strictly limited to `127.0.0.1` and `localhost` (`LocalhostTLSDelegate`). |
 
 Usage snapshots are held **in memory only** and are never written to disk.

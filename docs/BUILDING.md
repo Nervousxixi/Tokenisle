@@ -73,44 +73,9 @@ Tokenisle icon in the top-right menu bar (or press `⌃⌥L` to toggle the islan
 For a quick debug run without a bundle: `swift run Tokenisle` (some things that depend on a
 bundle, such as launch at login and notifications, will not work that way).
 
-## Optional build flag: Grok Bot (`TOKENISLE_GROKBOT`)
+## Built-in platforms
 
-The Grok Bot usage platform (browser PKCE sign-in against cursor.com, usage read from
-`api2.cursor.sh`, tokens in the login keychain) sits behind an optional build flag. It is **off by
-default**: a default build has five platforms (Claude, Antigravity, Gemini, ChatGPT, Muse) and
-contains no Grok Bot code at all — no UI, settings row, sign-in, keychain access or network requests.
-
-Turn it on by setting `TOKENISLE_GROKBOT=1` for the build; Grok Bot then appears as a sixth platform:
-
-```bash
-TOKENISLE_GROKBOT=1 swift run TokenisleTestRunner
-TOKENISLE_GROKBOT=1 bash scripts/build_app.sh      # same as: bash scripts/build_app.sh --grokbot
-```
-
-Unset, empty or `0` (also `false` / `no` / `off`) means off; any other value means on.
-
-An empty (or whitespace-only) variable counts as unset. `Package.swift` and `scripts/build_app.sh`
-apply the same rules, and the script's own `--grokbot` / `--no-grokbot` arguments win over the
-variable (the script exports the result before it builds). `FOCUSISLAND_GROKBOT` and
-`LUMEN_GROKBOT`, the flag's names from before the app was renamed, are still read as fallbacks
-(in that order), and the script prints a note when one of them is in use.
-
-How it works: `Package.swift` reads the flag from the environment and, when it is on, adds
-the Swift compilation condition `TOKENISLE_GROKBOT` (`.define("TOKENISLE_GROKBOT")`) to all five targets
-(`TokenisleCore`, `Tokenisle`, `TokenisleTestSuite`, `TokenisleTestRunner`,
-`TokenisleXCTests`), so the library, the app and the tests always agree. The Grok Bot code is wrapped in `#if TOKENISLE_GROKBOT`, including the
-`AIPlatform.grokBot` case itself, so every list of platforms (`AIPlatform.allCases`, the saved
-platform order, the refresh loop, the island headline) simply has no Grok Bot entry when it is off.
-SwiftPM re-evaluates the manifest when the variable changes and rebuilds what is affected;
-`build_app.sh` additionally checks the built binary and stops with an error if it does not match
-the flag (if that ever happens, run `swift package clean` and build again). Passing
-`-Xswiftc -DTOKENISLE_GROKBOT` to `swift build` / `swift run` has the same effect.
-
-Saved settings are shared by both kinds of build. A build without the flag reads a saved platform
-order that contains `grokBot` without error (that entry is skipped, the others keep their order);
-when that build next saves its settings the order is written without `grokBot`, so a build with the
-flag shows Grok Bot at the end again until it is dragged back. The Grok Bot keychain item is left
-untouched by a build without the flag.
+All six platforms (Claude, Antigravity, Gemini, ChatGPT, Muse, Grok Bot) are compiled into every build. On fresh installs, Grok Bot is disabled by default (`SurfaceSettings.defaultDisabledPlatforms`) and can be enabled in **Settings › AI Usage**.
 
 ## Signing and Gatekeeper
 

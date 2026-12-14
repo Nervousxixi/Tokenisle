@@ -356,6 +356,24 @@ final class DynamicIslandPanelController: NSObject {
             }
             .store(in: &cancellables)
 
+        mediaMonitor.$yieldBubbleMeasuredRightEdge
+            .removeDuplicates()
+            .sink { [weak self] edge in
+                guard let self else { return }
+                let nextOffset = edge.map {
+                    MenuBarAgentIslandAnalyzer.yieldBubbleOffsetX(
+                        measuredRightEdge: $0,
+                        presentationStyle: self.islandVM.presentationStyle
+                    )
+                }
+                guard self.islandVM.yieldBubbleOffsetX != nextOffset else { return }
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.80)) {
+                    self.islandVM.yieldBubbleOffsetX = nextOffset
+                }
+                self.syncCollapsedHitPanel()
+            }
+            .store(in: &cancellables)
+
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -372,6 +390,7 @@ final class DynamicIslandPanelController: NSObject {
     /// otherwise the canvas, the collapsed hit panel or the dismiss backdrops can stay on the old
     /// layout until something else triggers a sync.
     private func handleScreenParametersChanged() {
+        mediaMonitor.invalidatePixelMonitorCache()
         syncGeometryAndVisibility()
         screenResyncWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
@@ -655,6 +674,7 @@ final class DynamicIslandPanelController: NSObject {
             panelSize: fixedCanvasSize,
             collapsedSize: islandVM.collapsedSize,
             primaryRightWing: islandVM.primaryRightWing,
+            yieldBubbleOffsetX: islandVM.yieldBubbleOffsetX,
             expandedHeight: islandVM.expandedHeight,
             compactSize: islandVM.compactSize,
             completionSize: islandVM.completionSize
@@ -684,6 +704,7 @@ final class DynamicIslandPanelController: NSObject {
             panelSize: fixedCanvasSize,
             collapsedSize: islandVM.collapsedSize,
             primaryRightWing: islandVM.primaryRightWing,
+            yieldBubbleOffsetX: islandVM.yieldBubbleOffsetX,
             expandedHeight: islandVM.expandedHeight,
             compactSize: islandVM.compactSize,
             completionSize: islandVM.completionSize

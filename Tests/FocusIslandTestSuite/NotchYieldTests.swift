@@ -144,5 +144,50 @@ extension TokenisleTestRunner {
 
         // Quartz conversion used for the notch region.
         check(NotchRegion.quartzRect(fromAppKit: CGRect(x: 663.5, y: 950, width: 185, height: 32), primaryScreenHeight: 982) == CGRect(x: 663.5, y: 0, width: 185, height: 32), "AppKit cutout rect converts to Quartz top-left coordinates")
+
+        // Enhanced Live Activity pixel-strip analyzer & opt-in policy
+        do {
+            // 1. Idle 60pt camera cutout centered in 360px row -> no system island
+            var idleRow = [UInt8](repeating: 0, count: 360)
+            for i in 150...209 { idleRow[i] = 255 }
+            let idle = MenuBarAgentIslandAnalyzer.analyzeAlphaRow(idleRow, cutoutWidth: 59)
+            check(!idle.hasSystemIsland && idle.opaqueWidth == 60, "idle 60pt cutout does not trigger Live Activity yield")
+
+            // 2. Wide 200pt iPhone Phone Call Live Activity (80...279) -> triggers yield, rightEdgeFromCenter = 99
+            var callRow = [UInt8](repeating: 0, count: 360)
+            for i in 80...279 { callRow[i] = 255 }
+            let call = MenuBarAgentIslandAnalyzer.analyzeAlphaRow(callRow, cutoutWidth: 59)
+            check(call.hasSystemIsland && call.opaqueWidth == 200 && abs(call.rightEdgeFromCenter - 99) < 0.01, "wide 200pt phone call Live Activity is detected with exact right edge")
+
+            // 3. Empty / all-zero row and tiny 4px noise spec
+            check(!MenuBarAgentIslandAnalyzer.analyzeAlphaRow([], cutoutWidth: 59).hasSystemIsland, "empty alpha row is ignored")
+            var noiseRow = [UInt8](repeating: 0, count: 360)
+            for i in 10...13 { noiseRow[i] = 255 }
+            let noise = MenuBarAgentIslandAnalyzer.analyzeAlphaRow(noiseRow, cutoutWidth: 59)
+            check(!noise.hasSystemIsland && noise.opaqueWidth == 0, "tiny 4px alpha spec is ignored")
+
+            // 4. Dynamic yieldBubbleOffsetX
+            check(MenuBarAgentIslandAnalyzer.yieldBubbleOffsetX(measuredRightEdge: nil, presentationStyle: .floatingPill) == DynamicIslandGeometry.rightBubbleMusicOffsetX, "nil measured edge falls back to music bubble offset")
+            check(MenuBarAgentIslandAnalyzer.yieldBubbleOffsetX(measuredRightEdge: nil, presentationStyle: .legacyNotch) == DynamicIslandGeometry.notchYieldLegacyBubbleOffsetX, "nil measured edge on legacy notch falls back to legacy yield offset")
+            check(abs(MenuBarAgentIslandAnalyzer.yieldBubbleOffsetX(measuredRightEdge: 99, presentationStyle: .floatingPill) - 123.0) < 0.01, "99pt right edge places bubble at 123pt")
+            check(MenuBarAgentIslandAnalyzer.yieldBubbleOffsetX(measuredRightEdge: 250, presentationStyle: .floatingPill) == MenuBarAgentIslandAnalyzer.maxYieldBubbleOffsetX, "huge measured edge clamps to maxYieldBubbleOffsetX")
+
+            // 5. Policy & geometry wiring
+            let t0 = Date(timeIntervalSince1970: 2_000_000)
+            check(NotchYieldPolicy.reason(windowYielding: false, pixelYielding: true, bluetoothYieldUntil: nil, now: t0) == .systemIslandPixel, "pixelYielding produces .systemIslandPixel")
+            check(NotchYieldPolicy.slot(base: .leftCompactPill, reason: .systemIslandPixel, screenHasCutout: true) == .leftCompactPill, "pixel yield keeps .leftCompactPill on the left")
+            check(NotchYieldPolicy.slot(base: .centerPrimary, reason: .systemIslandPixel, screenHasCutout: true) == .rightYieldBubble, "pixel yield moves .centerPrimary to .rightYieldBubble")
+            check(DynamicIslandGeometry.collapsedOffsetX(slotMode: .rightYieldBubble, yieldBubbleOffsetX: 123) == 123, "collapsedOffsetX uses custom yieldBubbleOffsetX when provided")
+
+            // 6. SurfaceSettings opt-in default & round-trip
+            let defaults = SurfaceSettings()
+            check(!defaults.enhancedLiveActivityDetection && !defaults.effectiveEnhancedLiveActivityDetection, "enhancedLiveActivityDetection is off by default")
+            var custom = SurfaceSettings()
+            custom.enhancedLiveActivityDetection = true
+            let round = try? JSONDecoder().decode(SurfaceSettings.self, from: JSONEncoder().encode(custom))
+            check(round?.enhancedLiveActivityDetection == true, "enhancedLiveActivityDetection survives save and load")
+            let legacy = try? JSONDecoder().decode(SurfaceSettings.self, from: Data(#"{"showDynamicIsland":true}"#.utf8))
+            check(legacy?.enhancedLiveActivityDetection == false, "legacy settings default enhancedLiveActivityDetection to false")
+        }
     }
 }

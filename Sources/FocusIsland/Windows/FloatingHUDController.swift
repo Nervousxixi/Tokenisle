@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Combine
+import QuartzCore
 import TokenisleCore
 
 private final class FloatingHUDPanel: NSPanel {
@@ -26,6 +27,10 @@ final class FloatingHUDViewModel: ObservableObject {
     /// Settings is moving the docked HUD right now: show it even where it would hide (tucked
     /// dock, invisible strip), so the user sees where it goes.
     @Published var isPlacementPreview: Bool = false
+    /// Collapsed sidebar or edge strip is currently being dragged directly.
+    @Published var isDraggingDock: Bool = false
+    /// Collapsed sidebar has peeled off the screen edge into a floating pill.
+    @Published var isDetachedDock: Bool = false
 }
 
 /// The `SurfaceSettings` fields the edge panel reacts to.
@@ -83,12 +88,14 @@ private struct FloatingHUDContainerView: View {
     let onMeasuredHeight: (CGFloat) -> Void
     let onOpenDashboard: () -> Void
     let onHoverPlatform: (AIPlatform, CGFloat) -> Void
+    let onCollapsedDragChanged: () -> Void
+    let onCollapsedDragEnded: () -> Void
 
     var body: some View {
         let showCard = vm.isExpanded || vm.dockEdge == .none
         // The side glass dock's dashboard is top-aligned with the dock (the strip's grows up from
         // the bottom), so the dock is laid out from the top while the window is still large.
-        let topAligned = vm.style == .sideGlassDock && vm.dockEdge.isDocked
+        let topAligned = vm.style.isSideDock && vm.dockEdge.isDocked
         let alignment: Alignment = vm.dockEdge.isLeftSide
             ? (topAligned ? .topLeading : .bottomLeading)
             : (topAligned ? .topTrailing : .bottomTrailing)
@@ -127,10 +134,11 @@ private struct FloatingHUDContainerView: View {
                     onMeasuredHeight(measured)
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: anchor)))
-            } else if vm.style == .sideGlassDock {
+            } else if vm.style.isSideDock {
                 // Tucked, the window shrinks to a sliver on the edge: the dock slides out past the
                 // edge first, and back in only after the window has grown again (the controller).
-                let slide = vm.dockEdge.isLeftSide ? -EdgeSnapGeometry.sideDockPanelWidth : EdgeSnapGeometry.sideDockPanelWidth
+                let panelW = EdgeSnapGeometry.sideDockPanelWidth(for: vm.style)
+                let slide = vm.dockEdge.isLeftSide ? -panelW : panelW
                 ZStack(alignment: alignment) {
                     SideGlassDockView(
                         timerStore: timerStore,
@@ -138,6 +146,9 @@ private struct FloatingHUDContainerView: View {
                         usageCoordinator: usageCoordinator,
                         edge: vm.dockEdge,
                         hoveredPlatform: vm.hoveredPlatform,
+                        isDragging: vm.isDraggingDock,
+                        isDetached: vm.isDetachedDock,
+                        dockStyle: vm.style,
                         onOpenDashboard: onOpenDashboard,
                         onHoverPlatform: onHoverPlatform
                     )
@@ -146,6 +157,12 @@ private struct FloatingHUDContainerView: View {
                     .allowsHitTesting(!vm.isDockTucked)
 
                 }
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { _ in onCollapsedDragChanged() }
+                        .onEnded { _ in onCollapsedDragEnded() }
+                )
                 .padding(.top, vm.dockTopInset)
                 .transition(.opacity)
             } else {
@@ -154,6 +171,11 @@ private struct FloatingHUDContainerView: View {
                     themeManager: themeManager,
                     edge: vm.dockEdge,
                     invisibleWhenIdle: vm.invisibleWhenIdle && !vm.isPlacementPreview
+                )
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { _ in onCollapsedDragChanged() }
+                        .onEnded { _ in onCollapsedDragEnded() }
                 )
                 .transition(.opacity)
             }
@@ -166,10 +188,16 @@ private struct FloatingHUDContainerView: View {
         // Centred in the window, not laid out with the dock: tucked, the window is only as tall
         // as the strip and centred on the dock, so the strip stays put when it shrinks.
         .overlay(alignment: vm.dockEdge.isLeftSide ? .leading : .trailing) {
-            if !showCard, vm.style == .sideGlassDock {
+            if !showCard, vm.style.isSideDock {
                 SideDockTuckedStrip(themeManager: themeManager, usageCoordinator: usageCoordinator, edge: vm.dockEdge)
                     .opacity(vm.isDockTucked ? 1 : 0)
-                    .allowsHitTesting(false)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 4)
+                            .onChanged { _ in onCollapsedDragChanged() }
+                            .onEnded { _ in onCollapsedDragEnded() }
+                    )
+                    .allowsHitTesting(vm.isDockTucked)
             }
         }
         .animation(.spring(response: 0.30, dampingFraction: 0.84), value: showCard)
@@ -203,9 +231,27 @@ final class FloatingHUDController: NSObject {
     /// Where a docked HUD lives; without it a HUD docked on an external display jumped back to
     /// the built-in one the moment it was released.
     private var dockScreenID: String?
+    private enum SidebarMotionPhase {
+        case idle
+        case dragging
+        case settling
+    }
+
     private var isDragging: Bool = false
     private var dragStartMouse: CGPoint?
     private var dragStartWindowOrigin: CGPoint?
+    private var pushedDragCursor: Bool = false
+    private var didJustFinishDockDrag: Bool = false
+    private var motionPhase: SidebarMotionPhase = .idle
+    private var dragDisplayLink: CADisplayLink?
+    private var lastDisplayLinkTimestamp: CFTimeInterval = 0
+    private var dragGrabOffset: CGPoint = .zero
+    private var dragPanelSize: CGSize = .zero
+    private var springPosition: CGPoint = .zero
+    private var springVelocity: CGPoint = .zero
+    private var settleTarget: CGPoint = .zero
+    private var lastMouseSample: CGPoint = .zero
+    private var pointerVelocity: CGPoint = .zero
 
     private var collapseWorkItem: DispatchWorkItem?
     private var shrinkWorkItem: DispatchWorkItem?
@@ -296,7 +342,9 @@ final class FloatingHUDController: NSObject {
             onOpenDashboard: { [weak self] in self?.openDashboardFromDock() },
             // The ring's centre is not needed: the dock's layout is fixed, so the controller works
             // it out from the platform's index (same numbers, `EdgeSnapGeometry.sideDockItemMidY`).
-            onHoverPlatform: { [weak self] platform, _ in self?.showDetail(for: platform) }
+            onHoverPlatform: { [weak self] platform, _ in self?.showDetail(for: platform) },
+            onCollapsedDragChanged: { [weak self] in self?.handleCollapsedDragChanged() },
+            onCollapsedDragEnded: { [weak self] in self?.handleCollapsedDragEnded() }
         )
         // First click counts even while another app is in front (same as the island): a plain
         // NSHostingView spent it on making the panel key, so buttons needed a second click.
@@ -420,7 +468,7 @@ final class FloatingHUDController: NSObject {
     /// Returns true when the HUD moved.
     @discardableResult
     private func pullDockPlacementFromSettings(side: EdgeDockSide, position: Double) -> Bool {
-        guard !isDragging, let currentSide = EdgeDockSide(dockEdge: vm.dockEdge) else { return false }
+        guard motionPhase == .idle, !isDragging, let currentSide = EdgeDockSide(dockEdge: vm.dockEdge) else { return false }
         let currentPosition = EdgeSnapGeometry.verticalPosition(edge: vm.dockEdge, anchorRatio: anchorRatio)
         guard side != currentSide || abs(position - currentPosition) > 0.0005 else { return false }
         // A plain edge, so the position applies (corner edges are pinned to the bottom / top).
@@ -464,7 +512,7 @@ final class FloatingHUDController: NSObject {
     /// The collapsed side glass dock is what the panel shows right now.
     private var isShowingDock: Bool {
         themeManager.surfaces.showFloatingHUD
-            && vm.style == .sideGlassDock
+            && vm.style.isSideDock
             && vm.dockEdge.isDocked
             && !vm.isExpanded
             && !vm.isDockTucked
@@ -474,13 +522,13 @@ final class FloatingHUDController: NSObject {
     private var dockAutoHideActive: Bool {
         themeManager.surfaces.effectiveSideDockAutoHide
             && themeManager.surfaces.showFloatingHUD
-            && vm.style == .sideGlassDock
+            && vm.style.isSideDock
             && vm.dockEdge.isDocked
             && !vm.isExpanded
     }
 
     private func handleHover(_ hovering: Bool) {
-        guard !isDragging else { return }
+        guard motionPhase == .idle, !isDragging else { return }
         collapseWorkItem?.cancel()
 
         if hovering {
@@ -492,7 +540,7 @@ final class FloatingHUDController: NSObject {
             // The dock does not open on hover: its rings show detail cards (`handleDockPointer`)
             // and its badge opens the dashboard on click. A pending shrink back to the dock's
             // size must still run.
-            if vm.style == .sideGlassDock, vm.dockEdge.isDocked, !vm.isExpanded { return }
+            if vm.style.isSideDock, vm.dockEdge.isDocked, !vm.isExpanded { return }
             shrinkWorkItem?.cancel()
             if !vm.isExpanded {
                 // Expand transparent window immediately, then GPU-spring SwiftUI card out
@@ -544,7 +592,7 @@ final class FloatingHUDController: NSObject {
     /// dashboard's size: draw the dock where its own frame will be, so nothing moves when the
     /// window shrinks to it a moment later.
     private func prepareDockForCollapse() {
-        guard vm.style == .sideGlassDock, vm.dockEdge.isDocked, let panel else { return }
+        guard vm.style.isSideDock, vm.dockEdge.isDocked, let panel else { return }
         let vis = (currentTargetScreen()?.visibleFrame) ?? NSRect(x: 0, y: 0, width: 1512, height: 900)
         let inset = EdgeSnapGeometry.sideDockTopInset(windowFrame: panel.frame, dockFrame: dockFrame(in: vis))
         if abs(vm.dockTopInset - inset) > 0.5 { vm.dockTopInset = inset }
@@ -630,7 +678,7 @@ final class FloatingHUDController: NSObject {
     /// The dock's badge was clicked: the dashboard opens in place of the dock and folds back once
     /// the pointer leaves it, like the strip's hover card.
     private func openDashboardFromDock() {
-        guard !isDragging else { return }
+        guard motionPhase == .idle, !isDragging, !didJustFinishDockDrag else { return }
         hideDetailPanel(animated: false)
         collapseWorkItem?.cancel()
         shrinkWorkItem?.cancel()
@@ -638,7 +686,7 @@ final class FloatingHUDController: NSObject {
         // The dock fades out where it is, even if the dashboard had to sit higher than it (dock near
         // the bottom of the screen). The inset is set before the window grows: set after it, the
         // resize's synchronous redraw showed the dock one frame at the window's top, then it jumped.
-        if vm.style == .sideGlassDock, vm.dockEdge.isDocked {
+        if vm.style.isSideDock, vm.dockEdge.isDocked {
             let vis = (currentTargetScreen()?.visibleFrame) ?? NSRect(x: 0, y: 0, width: 1512, height: 900)
             let dock = dockFrame(in: vis)
             let target = EdgeSnapGeometry.sideDockExpandedHUDFrame(dockFrame: dock, edge: vm.dockEdge, cardSize: cardSize, visibleFrame: vis)
@@ -657,10 +705,10 @@ final class FloatingHUDController: NSObject {
     /// The pointer moved inside the main panel, `distanceFromTop` below its top edge. Tracked in
     /// AppKit because SwiftUI's `onHover` stays silent while another app is active.
     private func handleDockPointer(distanceFromTop: CGFloat) {
-        guard isShowingDock, !isDragging, let panel else { return }
+        guard isShowingDock, motionPhase == .idle, !isDragging, let panel else { return }
         // Still the dashboard's size while the fold back to the dock is animating.
-        guard abs(panel.frame.width - EdgeSnapGeometry.sideDockPanelWidth) < 1 else { return }
-        if let index = EdgeSnapGeometry.sideDockItemIndex(atDistanceFromTop: distanceFromTop, platformCount: dockPlatforms.count),
+        guard abs(panel.frame.width - EdgeSnapGeometry.sideDockPanelWidth(for: vm.style)) < 1 else { return }
+        if let index = EdgeSnapGeometry.sideDockItemIndex(atDistanceFromTop: distanceFromTop, platformCount: dockPlatforms.count, style: vm.style),
            dockPlatforms.indices.contains(index) {
             showDetail(for: dockPlatforms[index])
         } else {
@@ -669,7 +717,7 @@ final class FloatingHUDController: NSObject {
     }
 
     private func showDetail(for platform: AIPlatform) {
-        guard isShowingDock, !isDragging, dockPlatforms.contains(platform) else { return }
+        guard isShowingDock, motionPhase == .idle, !isDragging, !didJustFinishDockDrag, dockPlatforms.contains(platform) else { return }
         detailDismissWorkItem?.cancel()
         detailDismissWorkItem = nil
         detailOrderOutWorkItem?.cancel()
@@ -760,7 +808,7 @@ final class FloatingHUDController: NSObject {
         if !(size.width.isFinite && size.height.isFinite) || size.width < 1 || size.height < 1 {
             size = CGSize(width: 267, height: 180)
         }
-        let itemMidY = dockFrame.maxY - EdgeSnapGeometry.sideDockItemMidY(index: index)
+        let itemMidY = dockFrame.maxY - EdgeSnapGeometry.sideDockItemMidY(index: index, style: vm.style)
         let frame = EdgeSnapGeometry.sideDetailCardFrame(
             dockFrame: dockFrame,
             itemMidY: itemMidY,
@@ -872,6 +920,226 @@ final class FloatingHUDController: NSObject {
         applyCurrentPanelFrame()
     }
 
+    private func popDragCursorIfNeeded() {
+        guard pushedDragCursor else { return }
+        pushedDragCursor = false
+        NSCursor.pop()
+    }
+
+    private func startDragDisplayLink() {
+        guard dragDisplayLink == nil, let view = panel?.contentView else { return }
+        lastDisplayLinkTimestamp = 0
+        let link = view.displayLink(target: self, selector: #selector(handleDragDisplayLink(_:)))
+        link.add(to: .main, forMode: .common)
+        dragDisplayLink = link
+    }
+
+    private func stopDragDisplayLink() {
+        dragDisplayLink?.invalidate()
+        dragDisplayLink = nil
+        lastDisplayLinkTimestamp = 0
+    }
+
+    private func stopSidebarMotion() {
+        stopDragDisplayLink()
+        motionPhase = .idle
+        isDragging = false
+        vm.isDraggingDock = false
+        vm.isDetachedDock = false
+        popDragCursorIfNeeded()
+    }
+
+    private func handleCollapsedDragChanged() {
+        guard let panel, !vm.isExpanded, vm.dockEdge.isDocked else { return }
+        if motionPhase != .dragging {
+            let mouse = NSEvent.mouseLocation
+            let wasSettling = (motionPhase == .settling)
+            isDragging = true
+            motionPhase = .dragging
+            vm.isDraggingDock = true
+            collapseWorkItem?.cancel()
+            shrinkWorkItem?.cancel()
+            dockTuckWorkItem?.cancel()
+            dockTuckWorkItem = nil
+            dockTuckShrinkWorkItem?.cancel()
+            dockTuckShrinkWorkItem = nil
+            placementPreviewWorkItem?.cancel()
+            placementPreviewWorkItem = nil
+            vm.isPlacementPreview = false
+            hideDetailPanel(animated: false)
+
+            let startVis = (currentTargetScreen()?.visibleFrame) ?? NSRect(x: 0, y: 0, width: 1512, height: 900)
+            if !wasSettling {
+                if vm.style.isSideDock {
+                    if vm.isDockTucked || isDockWindowTucked {
+                        isDockWindowTucked = false
+                        vm.isDockTucked = false
+                    }
+                    let dock = dockFrame(in: startVis)
+                    if panel.frame != dock {
+                        panel.setFrame(dock, display: true)
+                    }
+                }
+                springPosition = panel.frame.origin
+                springVelocity = .zero
+                vm.isDetachedDock = false
+            }
+
+            dragPanelSize = vm.style.isSideDock
+                ? CGSize(
+                    width: EdgeSnapGeometry.sideDockPanelWidth(for: vm.style),
+                    height: EdgeSnapGeometry.sideDockHeight(platformCount: dockPlatforms.count, style: vm.style)
+                )
+                : panel.frame.size
+            dragGrabOffset = CGPoint(
+                x: min(max(mouse.x - panel.frame.minX, 0), dragPanelSize.width),
+                y: min(max(mouse.y - panel.frame.minY, 0), dragPanelSize.height)
+            )
+            lastMouseSample = mouse
+            pointerVelocity = .zero
+            if !pushedDragCursor {
+                NSCursor.closedHand.push()
+                pushedDragCursor = true
+            }
+            startDragDisplayLink()
+        }
+    }
+
+    private func handleCollapsedDragEnded() {
+        guard motionPhase == .dragging, panel != nil else { return }
+        isDragging = false
+        popDragCursorIfNeeded()
+        didJustFinishDockDrag = true
+        DispatchQueue.main.async { [weak self] in
+            self?.didJustFinishDockDrag = false
+        }
+
+        let projectedPoint = CGPoint(
+            x: springPosition.x + dragPanelSize.width * 0.5 + pointerVelocity.x * 0.16,
+            y: springPosition.y + dragPanelSize.height * 0.5 + pointerVelocity.y * 0.10
+        )
+        guard let screen = screenContaining(point: projectedPoint)
+            ?? screenContaining(point: NSEvent.mouseLocation)
+            ?? currentTargetScreen()
+            ?? NSScreen.main else {
+            stopSidebarMotion()
+            applyCurrentPanelFrame()
+            return
+        }
+
+        let placement = EdgeSnapGeometry.sidebarReleaseTarget(
+            position: springPosition,
+            velocity: pointerVelocity,
+            panelSize: dragPanelSize,
+            visibleFrame: screen.visibleFrame
+        )
+        vm.dockEdge = placement.edge
+        anchorRatio = placement.anchorRatio
+        dockScreenID = Self.displayID(of: screen)
+        freeOrigin = nil
+        settleTarget = placement.frame.origin
+        springVelocity = CGPoint(
+            x: min(max(pointerVelocity.x * 0.65 + springVelocity.x * 0.35, -2600), 2600),
+            y: min(max(pointerVelocity.y * 0.65 + springVelocity.y * 0.35, -2200), 2200)
+        )
+        motionPhase = .settling
+        hudSaveWorkItem?.cancel()
+        saveHUDState()
+        pushDockPlacementToSettings()
+        startDragDisplayLink()
+    }
+
+    @objc private func handleDragDisplayLink(_ link: CADisplayLink) {
+        guard let panel else {
+            stopSidebarMotion()
+            return
+        }
+        let dt: CGFloat
+        if lastDisplayLinkTimestamp == 0 {
+            dt = 1.0 / 120.0
+        } else {
+            dt = min(max(CGFloat(link.timestamp - lastDisplayLinkTimestamp), 1.0 / 240.0), 1.0 / 30.0)
+        }
+        lastDisplayLinkTimestamp = link.timestamp
+
+        switch motionPhase {
+        case .idle:
+            stopDragDisplayLink()
+        case .dragging:
+            let mouse = NSEvent.mouseLocation
+            let alpha = min(1, dt * 18)
+            let instVx = (mouse.x - lastMouseSample.x) / dt
+            let instVy = (mouse.y - lastMouseSample.y) / dt
+            pointerVelocity = CGPoint(
+                x: pointerVelocity.x + (instVx - pointerVelocity.x) * alpha,
+                y: pointerVelocity.y + (instVy - pointerVelocity.y) * alpha
+            )
+            lastMouseSample = mouse
+
+            guard let screen = screenContaining(point: mouse) ?? currentTargetScreen() ?? NSScreen.main else { return }
+            let target = EdgeSnapGeometry.sidebarDragTarget(
+                mouseLocation: mouse,
+                grabOffset: dragGrabOffset,
+                panelSize: dragPanelSize,
+                visibleFrame: screen.visibleFrame,
+                currentEdge: vm.dockEdge,
+                currentlyDetached: vm.isDetachedDock
+            )
+            let stepped = EdgeSnapGeometry.stepSidebarSpring(
+                position: springPosition,
+                velocity: springVelocity,
+                target: target.origin,
+                stiffness: 680,
+                damping: 50,
+                dt: dt
+            )
+            springPosition = stepped.position
+            springVelocity = stepped.velocity
+            if vm.dockEdge != target.edge {
+                vm.dockEdge = target.edge
+            }
+            if vm.isDetachedDock != target.isDetached {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.78)) {
+                    vm.isDetachedDock = target.isDetached
+                }
+            }
+            panel.setFrameOrigin(springPosition)
+        case .settling:
+            let stepped = EdgeSnapGeometry.stepSidebarSpring(
+                position: springPosition,
+                velocity: springVelocity,
+                target: settleTarget,
+                stiffness: 300,
+                damping: 29,
+                dt: dt
+            )
+            springPosition = stepped.position
+            springVelocity = stepped.velocity
+            if vm.isDetachedDock && abs(springPosition.x - settleTarget.x) < 36 {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.78)) {
+                    vm.isDetachedDock = false
+                }
+            }
+            panel.setFrameOrigin(springPosition)
+            if EdgeSnapGeometry.isSidebarSpringSettled(
+                position: springPosition,
+                velocity: springVelocity,
+                target: settleTarget
+            ) {
+                stopDragDisplayLink()
+                motionPhase = .idle
+                vm.isDraggingDock = false
+                if vm.isDetachedDock {
+                    vm.isDetachedDock = false
+                }
+                applyCurrentPanelFrame()
+                if dockAutoHideActive && !panel.frame.contains(NSEvent.mouseLocation) {
+                    scheduleDockTuck()
+                }
+            }
+        }
+    }
+
     private func togglePin() {
         vm.isPinned.toggle()
         if vm.isPinned {
@@ -922,8 +1190,7 @@ final class FloatingHUDController: NSObject {
     /// the panel never blocks clicks beside it.
     private func collapsedFrame(in vis: NSRect) -> NSRect {
         let edge: DockEdge = vm.dockEdge.isDocked ? vm.dockEdge : .bottomLeft
-        switch vm.style {
-        case .sideGlassDock:
+        if vm.style.isSideDock {
             let dock = dockFrame(in: vis)
             guard isDockWindowTucked else { return dock }
             return EdgeSnapGeometry.sideDockTuckedFrame(
@@ -933,7 +1200,7 @@ final class FloatingHUDController: NSObject {
                 width: tuckedWidth,
                 height: EdgeSnapGeometry.sideDockTuckedWindowHeight(dockHeight: dock.height, fraction: tuckedLengthFraction)
             )
-        case .minimalStrip:
+        } else {
             return EdgeSnapGeometry.collapsedHitZoneFrame(
                 edge: edge,
                 anchorRatio: anchorRatio,
@@ -950,7 +1217,7 @@ final class FloatingHUDController: NSObject {
             anchorRatio: anchorRatio,
             platformCount: dockPlatforms.count,
             visibleFrame: vis,
-            width: EdgeSnapGeometry.sideDockPanelWidth
+            style: vm.style
         )
     }
 
@@ -968,7 +1235,7 @@ final class FloatingHUDController: NSObject {
             )
             if placed != origin { freeOrigin = placed }
             target = NSRect(origin: placed, size: cardSize)
-        } else if vm.style == .sideGlassDock, vm.dockEdge.isDocked {
+        } else if vm.style.isSideDock, vm.dockEdge.isDocked {
             // Opened by a click on the dock's badge: flush with the edge and level with the dock's
             // top, so that pointer is inside the dashboard and leaving it folds it back.
             target = EdgeSnapGeometry.sideDockExpandedHUDFrame(
@@ -993,10 +1260,12 @@ final class FloatingHUDController: NSObject {
     private func applyCurrentPanelFrame() {
         guard let panel else { return }
         if !themeManager.surfaces.showFloatingHUD {
+            stopSidebarMotion()
             hideDetailPanel(animated: false)
             panel.orderOut(nil)
             return
         }
+        guard motionPhase == .idle else { return }
         panel.orderFrontRegardless()
 
         if vm.isExpanded || vm.dockEdge == .none {

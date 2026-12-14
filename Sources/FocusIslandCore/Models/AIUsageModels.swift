@@ -6,21 +6,12 @@ public enum AIPlatform: String, CaseIterable, Identifiable, Codable, Sendable {
     case gemini
     case chatgpt
     case muse
-    #if TOKENISLE_GROKBOT
-    /// Optional platform, compiled in only with the `TOKENISLE_GROKBOT` build flag.
     case grokBot
-    #endif
 
     public var id: String { rawValue }
 
-    /// Whether this build includes the optional Grok Bot platform (`TOKENISLE_GROKBOT` build flag).
-    public static let isGrokBotBuild: Bool = {
-        #if TOKENISLE_GROKBOT
-        return true
-        #else
-        return false
-        #endif
-    }()
+    /// All six platforms are built into every build.
+    public static let isGrokBotBuild: Bool = true
 
     public var displayName: String {
         switch self {
@@ -29,9 +20,7 @@ public enum AIPlatform: String, CaseIterable, Identifiable, Codable, Sendable {
         case .gemini: return "Gemini"
         case .chatgpt: return "ChatGPT"
         case .muse: return "Muse"
-        #if TOKENISLE_GROKBOT
         case .grokBot: return "GrokBot"
-        #endif
         }
     }
 
@@ -42,9 +31,7 @@ public enum AIPlatform: String, CaseIterable, Identifiable, Codable, Sendable {
         case .gemini: return "Gemini App"
         case .chatgpt: return "ChatGPT (Codex)"
         case .muse: return "Muse"
-        #if TOKENISLE_GROKBOT
         case .grokBot: return "Grok Bot"
-        #endif
         }
     }
 
@@ -55,9 +42,7 @@ public enum AIPlatform: String, CaseIterable, Identifiable, Codable, Sendable {
         case .gemini: return "star.leadinghalf.filled"
         case .chatgpt: return "bubble.left.and.sparkles"
         case .muse: return "sparkles.rectangle.stack"
-        #if TOKENISLE_GROKBOT
         case .grokBot: return "bolt.circle.fill"
-        #endif
         }
     }
 
@@ -193,11 +178,24 @@ public enum EdgeHUDStyle: String, Codable, CaseIterable, Equatable, Sendable {
     case minimalStrip
     /// A frosted glass tab on the screen edge with a timer badge and one ring per AI platform.
     case sideGlassDock
+    /// An airy floating frosted-glass pill inset 8pt from the screen edge.
+    case floatingPillDock
+    /// A sleek OLED-black glass pill matching the top Tokenisle Dynamic Island.
+    case obsidianMinimalDock
+    /// A 44pt ultra-slim icon-only rail without text labels; hover any ring for details.
+    case compactRailDock
+
+    public var isSideDock: Bool {
+        self != .minimalStrip
+    }
 
     public func displayName(language: ResolvedLanguage) -> String {
         switch self {
         case .minimalStrip: return L10n.t("极简呼吸条", "Minimal Strip", language: language)
         case .sideGlassDock: return L10n.t("侧边玻璃停靠栏", "Side Glass Dock", language: language)
+        case .floatingPillDock: return L10n.t("悬浮液态胶囊", "Floating Liquid Pill", language: language)
+        case .obsidianMinimalDock: return L10n.t("曜石极简柱", "Obsidian Minimal", language: language)
+        case .compactRailDock: return L10n.t("纤细极简轨", "Compact Rail", language: language)
         }
     }
 
@@ -538,6 +536,9 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
     public var hideIslandWhenIdle: Bool
     public var islandExpandOnHover: Bool
     public var islandExpandDirectlyToFull: Bool = false
+    /// Opt-in: scans only MenuBarAgent's top-center alpha strip via ScreenCaptureKit to detect
+    /// iPhone Live Activities (calls, deliveries, timers) that publish no audio/camera signals.
+    public var enhancedLiveActivityDetection: Bool = false
     public var showFloatingHUD: Bool
     public var floatingHUDInvisibleEdge: Bool
     public var usageRefreshIntervalSeconds: Int
@@ -562,10 +563,12 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
         return order
     }
 
-    /// Platforms the user switched off, keyed by `AIPlatform.rawValue` so a file written by a
-    /// `TOKENISLE_GROKBOT` build still reads (and keeps its entries) in a build without the flag.
+    /// Default disabled set for fresh installs: Grok Bot is built in, opt-in via Settings › AI Usage.
+    public static let defaultDisabledPlatforms: Set<String> = [AIPlatform.grokBot.rawValue]
+
+    /// Platforms the user switched off, keyed by `AIPlatform.rawValue`.
     /// A disabled platform is hidden from every surface and is not polled.
-    public var disabledPlatforms: Set<String> = []
+    public var disabledPlatforms: Set<String> = SurfaceSettings.defaultDisabledPlatforms
 
     public func isPlatformEnabled(_ platform: AIPlatform) -> Bool {
         !disabledPlatforms.contains(platform.rawValue)
@@ -709,7 +712,7 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
         }
         // Every platform switched off would leave the usage surfaces empty.
         if copy.enabledOrderedPlatforms.isEmpty {
-            copy.disabledPlatforms = []
+            copy.disabledPlatforms = Self.defaultDisabledPlatforms
         }
         // Edge HUD numbers stay inside their ranges whatever wrote them.
         copy.floatingHUDStripWidth = copy.effectiveFloatingHUDStripWidth
@@ -793,6 +796,7 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
         hideIslandWhenIdle = c.lenient(Bool.self, forKey: .hideIslandWhenIdle) ?? false
         islandExpandOnHover = c.lenient(Bool.self, forKey: .islandExpandOnHover) ?? false
         islandExpandDirectlyToFull = c.lenient(Bool.self, forKey: .islandExpandDirectlyToFull) ?? false
+        enhancedLiveActivityDetection = c.lenient(Bool.self, forKey: .enhancedLiveActivityDetection) ?? false
         showFloatingHUD = c.lenient(Bool.self, forKey: .showFloatingHUD) ?? true
         floatingHUDInvisibleEdge = c.lenient(Bool.self, forKey: .floatingHUDInvisibleEdge) ?? false
         usageRefreshIntervalSeconds = c.lenient(Int.self, forKey: .usageRefreshIntervalSeconds) ?? 180
@@ -840,10 +844,10 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
             showMenuBar = true
         }
         disconnectedPlatforms = c.lenient(Set<String>.self, forKey: .disconnectedPlatforms) ?? []
-        disabledPlatforms = c.lenient(Set<String>.self, forKey: .disabledPlatforms) ?? []
+        disabledPlatforms = c.lenient(Set<String>.self, forKey: .disabledPlatforms) ?? Self.defaultDisabledPlatforms
         // A file with every platform of this build switched off: at least one must stay active.
         if enabledOrderedPlatforms.isEmpty {
-            disabledPlatforms = []
+            disabledPlatforms = Self.defaultDisabledPlatforms
         }
     }
 
@@ -885,6 +889,14 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
         islandExpandOnHover && hoverToExpandControlEnabled
     }
 
+    public var enhancedLiveActivityControlEnabled: Bool {
+        showDynamicIsland
+    }
+
+    public var effectiveEnhancedLiveActivityDetection: Bool {
+        enhancedLiveActivityDetection && showDynamicIsland
+    }
+
     /// Edge-strip "Hide When Idle" only applies to the minimal strip, when the timer is on and
     /// another visible entry remains. The side glass dock always stays visible.
     public var floatingHUDInvisibleEdgeControlEnabled: Bool {
@@ -895,10 +907,10 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
         floatingHUDInvisibleEdge && floatingHUDInvisibleEdgeControlEnabled
     }
 
-    /// Auto-hide only applies to the side glass dock. Its tucked strip stays visible, so it is safe
+    /// Auto-hide only applies to the side docks. Their tucked strip stays visible, so it is safe
     /// even when the edge panel is the only entry point.
     public var sideDockAutoHideControlEnabled: Bool {
-        showFloatingHUD && floatingHUDStyle == .sideGlassDock
+        showFloatingHUD && floatingHUDStyle.isSideDock
     }
 
     public var effectiveSideDockAutoHide: Bool {

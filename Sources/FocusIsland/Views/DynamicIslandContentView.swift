@@ -19,6 +19,7 @@ final class DynamicIslandViewModel: ObservableObject {
     /// Timer module off: the collapsed island shows the busiest AI platform instead of the timer.
     @Published var usageOnly: Bool = false
     @Published var primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing
+    @Published var yieldBubbleOffsetX: CGFloat? = nil
     /// Measured height of the dashboard, so the card is exactly as tall as what is switched on.
     @Published var expandedHeight: CGFloat = DynamicIslandGeometry.expandedCardSize.height
     @Published var compactSize: CGSize = DynamicIslandGeometry.compactCardSize(showTimer: true, showUsage: true)
@@ -169,7 +170,8 @@ struct DynamicIslandContentView: View {
                 slotMode: vm.slotMode,
                 primaryRightWing: vm.primaryRightWing,
                 presentationStyle: vm.presentationStyle,
-                cutoutStyle: vm.cutoutStyle
+                cutoutStyle: vm.cutoutStyle,
+                yieldBubbleOffsetX: vm.yieldBubbleOffsetX
             )
         let topPad: CGFloat = isCard
             ? DynamicIslandGeometry.cardTopInset(slotMode: vm.slotMode, presentationStyle: vm.presentationStyle)
@@ -479,7 +481,7 @@ struct DynamicIslandContentView: View {
                                 .foregroundStyle(.white.opacity(0.66))
                         }
                     } else {
-                        Text(timerStore.formattedTime)
+                        Text(timerStore.collapsedIslandTimeText)
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(timerStore.isRunning ? .white : .white.opacity(0.88))
@@ -772,7 +774,7 @@ struct DynamicIslandContentView: View {
                             .fill(tagColor)
                             .frame(width: 6, height: 6)
                             .shadow(color: tagColor.opacity(timerStore.isRunning ? 0.9 : 0.3), radius: 2)
-                        Text(timerStore.formattedTime)
+                        Text(timerStore.collapsedIslandTimeText)
                             .font(.system(size: 11, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .lineLimit(1)
@@ -790,7 +792,7 @@ struct DynamicIslandContentView: View {
 
                         Spacer(minLength: 6)
 
-                        Text(timerStore.formattedTime)
+                        Text(timerStore.collapsedIslandTimeText)
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .lineLimit(1)
@@ -827,11 +829,11 @@ struct DynamicIslandContentView: View {
                         // 46pt right wing: time ends 10pt from the right cap (system Music: 11.5pt).
                         HStack(spacing: 0) {
                             Spacer(minLength: 0)
-                            Text(timerStore.formattedTime)
+                            Text(timerStore.collapsedIslandTimeText)
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+                                .minimumScaleFactor(0.80)
                                 .foregroundStyle(timerStore.isRunning ? .white : .white.opacity(0.88))
                             Spacer()
                                 .frame(width: 10)

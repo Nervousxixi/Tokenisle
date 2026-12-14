@@ -133,24 +133,14 @@ open build/Tokenisle.app
 - **首次打开与 Gatekeeper**：在本机从源码构建的包通常可直接打开。如果打开下载或带隔离属性的 `.app` 被 macOS 拦截，可右键应用 → **打开**（或在 **系统设置 › 隐私与安全性** 点击 **仍要打开**），或仅对你信任的构建运行 `xattr -dr com.apple.quarantine /path/to/Tokenisle.app`。
 - 完整构建说明、Gatekeeper 处理、改版本号与开发者开关详见 [docs/BUILDING.md](docs/BUILDING.md)（英文）。
 
-### 可选构建开关：Grok Bot
-
-Grok Bot 用量平台只在打开可选构建开关（optional build flag）`TOKENISLE_GROKBOT` 时编译进来（默认关闭）。
-
-```bash
-TOKENISLE_GROKBOT=1 swift run TokenisleTestRunner   # 打开开关运行自测
-TOKENISLE_GROKBOT=1 bash scripts/build_app.sh        # 构建含 Grok Bot 的应用（也可用 bash scripts/build_app.sh --grokbot）
-```
-
-开关关闭（不设、空值或 `0`）时应用有五个平台，没有任何 Grok Bot 界面、设置、钥匙串访问或网络请求；打开后多出 Grok Bot 作为第六个平台。`build_app.sh --grokbot` / `--no-grokbot` 优先于这个环境变量。`build_app.sh` 会打印开关是 on 还是 off，并检查生成的二进制与开关一致。
-
 ## 首次启动与权限
 
 - **无 Dock 图标**：Tokenisle 是菜单栏应用（`LSUIElement = true`），不会出现在程序坞（Dock）或 `⌘Tab` 中。首次启动会弹出 3 页 **新手引导**，用于选择功能模块（默认选中 **学习计时 + AI 用量**）与桌面入口；之后随时可在 **设置 › 通用与语言** 重看。
 - **找不到专注岛时去哪里**：请查看内置屏幕顶部居中与屏幕右上角菜单栏中的 **Tokenisle** 图标。如果开启了空闲时隐藏、暂时关闭了专注岛，或在无挖孔/外接显示器上未看到，可点击右上角菜单栏图标、按默认快捷键 `⌃⌥L`（若已启用），或进入 **设置 › 通用与语言** 检查已启用的 **桌面入口**。
 - **通知**（可选）：仅在第一次真正需要发送通知横幅时才请求权限。
 - **钥匙串**（仅 AI 用量模块）：通过 `/usr/bin/security` 访问；读取 Claude Code 的条目前 macOS 可能弹一次确认。
-- **辅助功能 / 屏幕录制 / 摄像头 / 麦克风权限**：均不需要（仅读取设备是否占用的布尔元数据，不采集音频、视频或屏幕画面）。
+- **辅助功能 / 摄像头 / 麦克风权限**：均不需要（仅读取设备是否占用的布尔元数据，不采集音频或视频）。
+- **屏幕录制权限**（可选，默认关闭）：仅当你在 **设置 › 专注岛** 手动开启「增强实时活动避让」时才会请求，且只读取系统 `MenuBarAgent` 顶部居中 `360×44pt` 区域的透明通道来识别 iPhone 通话等实时活动，不采集任何其他窗口或屏幕内容。
 - **开机自动启动**：默认关闭（**设置 › 通用与语言**）。如需开启，建议先将 `Tokenisle.app` 移入 `/Applications`——直接放在 `build/` 目录可能被 macOS 拒绝注册为登录项。
 
 ## 隐私说明
@@ -164,10 +154,10 @@ Tokenisle **没有任何遥测、统计或自建服务器**。学习记录和设
 
 **钥匙串条目**（经 `/usr/bin/security`）：
 - `Claude Code-credentials` —— 只读。
-- `io.github.nervousxixi.Tokenisle.grokbot` / `oauth_tokens` —— Grok Bot 令牌：登录时写入、刷新时读取、断开时删除。仅存在于打开可选 `TOKENISLE_GROKBOT` 开关的构建。
+- `io.github.nervousxixi.Tokenisle.grokbot` / `oauth_tokens` —— Grok Bot 令牌：登录时写入、刷新时读取、断开时删除（仅在启用并连接 Grok Bot 后使用）。
 
 **网络** —— 仅在 AI 用量模块开启时，且只直连各服务：
-`api.anthropic.com`（Claude）、`claude.ai`（Claude 备用来源，仅在你连接后使用，网页视图的登录态存于系统 WebKit 存储）、`gemini.google.com` 与 `accounts.google.com`（Gemini，网页视图的登录态存于系统 WebKit 存储）、`chatgpt.com`（ChatGPT，令牌读自 `~/.codex/auth.json`）、`muse.ai`（Muse，网页视图的登录态存于系统 WebKit 存储）、`cursor.com` / `api2.cursor.sh`（Grok Bot，仅打开可选 `TOKENISLE_GROKBOT` 开关的构建）、`127.0.0.1`（本机 Antigravity 服务），以及 `agy` CLI 自身的请求。用量结果只保存在内存中。
+`api.anthropic.com`（Claude）、`claude.ai`（Claude 备用来源，仅在你连接后使用，网页视图的登录态存于系统 WebKit 存储）、`gemini.google.com` 与 `accounts.google.com`（Gemini，网页视图的登录态存于系统 WebKit 存储）、`chatgpt.com`（ChatGPT，令牌读自 `~/.codex/auth.json`）、`muse.ai`（Muse，网页视图的登录态存于系统 WebKit 存储）、`cursor.com` / `api2.cursor.sh`（Grok Bot，仅在启用并登录后请求）、`127.0.0.1`（本机 Antigravity 服务），以及 `agy` CLI 自身的请求。用量结果只保存在内存中。
 
 **启动的进程** —— `/usr/bin/security`（钥匙串）、`agy`、`/bin/ps`、`/usr/sbin/lsof`（Antigravity，仅 AI 用量开启时），以及一个报告系统 Now Playing 状态的 `/usr/bin/osascript` 辅助进程（随应用运行、随应用退出）。
 
@@ -179,7 +169,7 @@ Tokenisle **没有任何遥测、统计或自建服务器**。学习记录和设
 
 - 专注岛尺寸与偏移基于一台 14" OLED 挖孔 MacBook Pro 校准，其他屏幕可能略有偏差；无挖孔屏幕在顶部居中显示悬浮药丸。
 - Now Playing 检测依赖 Apple 私有 MediaRemote 框架（经 `osascript`），未来 macOS 版本可能失效。
-- 所有 AI 平台（默认五个，打开可选 `TOKENISLE_GROKBOT` 开关时六个）都依赖非公开接口或网页结构，随时可能失效或限流（如 HTTP 429）。
+- 所有六个 AI 平台都依赖非公开接口或网页结构，随时可能失效或限流（如 HTTP 429）。
 - 下载版只有临时签名、没有公证，第一次打开需要在系统设置里允许（见「下载」）。
 
 ## 参与贡献

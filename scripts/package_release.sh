@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the public release zips (default build, no Grok Bot) into build/release/:
+# Builds the public release zips into build/release/:
 #   Tokenisle-<version>-macOS.zip   the versioned file
 #   Tokenisle-macOS.zip             the same bytes under a stable name, so
 #                                   https://github.com/Nervousxixi/Tokenisle/releases/latest/download/Tokenisle-macOS.zip
@@ -12,7 +12,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 APP_VERSION="$(grep -m1 -v '^[[:space:]]*$' VERSION | tr -d '[:space:]')"
-bash scripts/build_app.sh --no-grokbot
+bash scripts/build_app.sh
 
 OUT="$ROOT_DIR/build/release"
 mkdir -p "$OUT"

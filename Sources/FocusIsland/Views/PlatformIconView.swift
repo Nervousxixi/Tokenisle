@@ -19,9 +19,7 @@ struct PlatformIconView: View {
         case .gemini: return ["Gemini"]
         case .chatgpt: return ["ChatGPT", "Codex"]
         case .muse: return ["Muse"]
-        #if TOKENISLE_GROKBOT
         case .grokBot: return ["Grok Bot", "Grok"]
-        #endif
         }
     }
 

@@ -5,29 +5,38 @@ import TokenisleCore
 // MARK: - Shapes
 
 /// A vertical tab attached to a screen edge: square against the edge, rounded on the inner side,
-/// with a concave fillet above and below that melts it into the edge. The fillets take
-/// `filletRadius` of the rect's height at each end; `.right` is the exact mirror of `.left`.
+/// with a concave fillet above and below that melts it into the edge. `detachProgress` (0...1)
+/// smoothly morphs those edge fillets into convex pill corners when peeled off the edge; `.right`
+/// is the exact mirror of `.left`.
 struct SideDockTabShape: Shape {
     var side: EdgeDockSide = .left
     var cornerRadius: CGFloat = 18
     var filletRadius: CGFloat = EdgeSnapGeometry.sideDockFilletRadius
+    var detachProgress: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { detachProgress }
+        set { detachProgress = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
         let w = rect.width
         let h = rect.height
+        let t = min(max(detachProgress, 0), 1)
         let f = max(0, min(filletRadius, h / 4, w / 2))
-        let r = max(0, min(cornerRadius, (h - 2 * f) / 2, w - f))
+        let r = max(0, min(cornerRadius, (h - 2 * f) / 2, w / 2))
         // Cubic approximation of a quarter circle.
         let k: CGFloat = 0.5523
+        func lerp(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
 
         // Drawn for the left edge (edge at x = 0), then mirrored for the right one.
         var p = Path()
-        p.move(to: CGPoint(x: 0, y: 0))
-        // Top concave fillet: leaves the edge vertically, arrives on the tab's top side.
+        p.move(to: CGPoint(x: 0, y: lerp(0, f + r)))
+        // Top-left: concave edge fillet (t = 0) -> convex pill corner (t = 1).
         p.addCurve(
-            to: CGPoint(x: f, y: f),
-            control1: CGPoint(x: 0, y: k * f),
-            control2: CGPoint(x: f - k * f, y: f)
+            to: CGPoint(x: lerp(f, r), y: f),
+            control1: CGPoint(x: 0, y: lerp(k * f, f + r - k * r)),
+            control2: CGPoint(x: lerp(f - k * f, r - k * r), y: f)
         )
         p.addLine(to: CGPoint(x: w - r, y: f))
         p.addCurve(
@@ -41,12 +50,12 @@ struct SideDockTabShape: Shape {
             control1: CGPoint(x: w, y: h - f - r + k * r),
             control2: CGPoint(x: w - r + k * r, y: h - f)
         )
-        p.addLine(to: CGPoint(x: f, y: h - f))
-        // Bottom concave fillet back into the edge.
+        p.addLine(to: CGPoint(x: lerp(f, r), y: h - f))
+        // Bottom-left: concave edge fillet (t = 0) -> convex pill corner (t = 1).
         p.addCurve(
-            to: CGPoint(x: 0, y: h),
-            control1: CGPoint(x: f - k * f, y: h - f),
-            control2: CGPoint(x: 0, y: h - k * f)
+            to: CGPoint(x: 0, y: lerp(h, h - f - r)),
+            control1: CGPoint(x: lerp(f - k * f, r - k * r), y: h - f),
+            control2: CGPoint(x: 0, y: lerp(h - k * f, h - f - r + k * r))
         )
         p.closeSubpath()
 
@@ -97,8 +106,8 @@ struct SideDetailCardShape: Shape {
     }
 }
 
-/// Frosted glass in any shape, matching `LiquidGlassBackground`: behind-window blur, the palette's
-/// surface tint, a specular sheen and a hairline rim. Follows light / dark.
+/// Frosted glass in any shape, matching `LiquidGlassBackground`: behind-window blur, a clean
+/// surface tint, a subtle specular sheen and a whisper-thin white hairline rim.
 private struct SideGlassSurface<S: Shape>: View {
     let shape: S
     let palette: PaletteConfig
@@ -112,13 +121,13 @@ private struct SideGlassSurface<S: Shape>: View {
             )
             .clipShape(shape)
 
-            shape.fill(palette.surfaceTint.color.opacity(palette.glassOpacity))
+            shape.fill(palette.surfaceTint.color.opacity(palette.glassOpacity * 0.68))
 
             shape.fill(
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(isDark ? 0.09 : 0.34),
-                        palette.glow.color.opacity(isDark ? 0.06 : 0.09),
+                        Color.white.opacity(isDark ? 0.10 : 0.38),
+                        Color.white.opacity(isDark ? 0.03 : 0.10),
                         Color.clear
                     ],
                     startPoint: .topLeading,
@@ -129,9 +138,41 @@ private struct SideGlassSurface<S: Shape>: View {
             shape.stroke(
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(isDark ? 0.26 : 0.85),
-                        palette.accent.color.opacity(0.30 + 0.20 * palette.glowIntensity),
-                        Color.white.opacity(isDark ? 0.10 : 0.45)
+                        Color.white.opacity(isDark ? 0.28 : 0.88),
+                        Color.white.opacity(isDark ? 0.12 : 0.50),
+                        Color.white.opacity(isDark ? 0.06 : 0.30)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 0.75
+            )
+        }
+    }
+}
+
+/// Pure OLED-black dark glass surface matching the top Tokenisle Dynamic Island.
+private struct ObsidianMinimalSurface<S: Shape>: View {
+    let shape: S
+
+    var body: some View {
+        ZStack {
+            shape.fill(Color.black.opacity(0.94))
+
+            shape.fill(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.08), Color.clear],
+                    startPoint: .top,
+                    endPoint: .center
+                )
+            )
+
+            shape.stroke(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.24),
+                        Color.white.opacity(0.10),
+                        Color.white.opacity(0.05)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -165,6 +206,9 @@ struct SideGlassDockView: View {
     let edge: DockEdge
     /// The ring whose detail card is showing (decided by the controller).
     var hoveredPlatform: AIPlatform? = nil
+    var isDragging: Bool = false
+    var isDetached: Bool = false
+    var dockStyle: EdgeHUDStyle = .sideGlassDock
     var onOpenDashboard: () -> Void
     /// A ring was hovered or clicked: the platform and its centre, measured from the dock's top.
     var onHoverPlatform: (AIPlatform, CGFloat) -> Void
@@ -174,53 +218,132 @@ struct SideGlassDockView: View {
         let surfaces = themeManager.surfaces
         let palette = themeManager.activePalette
         let isDark = themeManager.effectiveIsDark
+        let effectiveDark = (dockStyle == .obsidianMinimalDock) ? true : isDark
         let lang = themeManager.resolvedLanguage
         let platforms = surfaces.sideDockPlatforms
 
-        VStack(spacing: EdgeSnapGeometry.sideDockItemSpacing) {
+        let shapeW = EdgeSnapGeometry.sideDockShapeWidth(for: dockStyle)
+        let panelW = EdgeSnapGeometry.sideDockPanelWidth(for: dockStyle)
+        let dockH = EdgeSnapGeometry.sideDockHeight(platformCount: platforms.count, style: dockStyle)
+        let vPad = EdgeSnapGeometry.sideDockVerticalInset(for: dockStyle)
+        let spacing = EdgeSnapGeometry.sideDockItemSpacing(for: dockStyle)
+        let edgeInset = EdgeSnapGeometry.sideDockEdgeInset(for: dockStyle)
+        let dividerBlock = EdgeSnapGeometry.sideDockDividerBlockHeight(for: dockStyle)
+        let isCompactRail = (dockStyle == .compactRailDock)
+
+        let tabOffsetX: CGFloat = isDetached
+            ? (panelW - shapeW) * 0.5
+            : (side == .left ? edgeInset : panelW - shapeW - edgeInset)
+
+        VStack(spacing: 0) {
             SideDockBadge(
                 timerStore: timerStore,
                 showTimer: surfaces.showTimerModule,
                 showUsage: surfaces.showUsageModule,
-                isDark: isDark,
+                isDark: effectiveDark,
                 language: lang,
                 alert: AlertLevel.effectiveMenuBarAlert(
                     showUsageModule: surfaces.showUsageModule,
                     platformAlerts: platforms.map { usageCoordinator.snapshot(for: $0).alertLevel(using: surfaces.thresholds(for: $0)) }
                 ),
                 palette: palette,
+                diameter: EdgeSnapGeometry.sideDockBadgeDiameter(for: dockStyle),
                 action: onOpenDashboard
             )
 
-            ForEach(Array(platforms.enumerated()), id: \.element) { index, platform in
-                SideDockPlatformRing(
-                    snapshot: usageCoordinator.snapshot(for: platform),
-                    thresholds: surfaces.thresholds(for: platform),
-                    mode: surfaces.usageDisplayMode,
-                    palette: palette,
-                    isDark: isDark,
-                    language: lang,
-                    isHovered: hoveredPlatform == platform,
-                    action: { onHoverPlatform(platform, EdgeSnapGeometry.sideDockItemMidY(index: index)) }
-                )
+            if !platforms.isEmpty {
+                if dividerBlock > 0 {
+                    Capsule()
+                        .fill((effectiveDark ? Color.white : Color.black).opacity(effectiveDark ? 0.16 : 0.10))
+                        .frame(width: isCompactRail ? 16 : 22, height: 1)
+                        .frame(height: dividerBlock)
+                }
+
+                VStack(spacing: spacing) {
+                    ForEach(Array(platforms.enumerated()), id: \.element) { index, platform in
+                        SideDockPlatformRing(
+                            snapshot: usageCoordinator.snapshot(for: platform),
+                            thresholds: surfaces.thresholds(for: platform),
+                            mode: surfaces.usageDisplayMode,
+                            palette: palette,
+                            isDark: effectiveDark,
+                            language: lang,
+                            isHovered: hoveredPlatform == platform,
+                            isCompactRail: isCompactRail,
+                            action: { onHoverPlatform(platform, EdgeSnapGeometry.sideDockItemMidY(index: index, style: dockStyle)) }
+                        )
+                    }
+                }
+                .padding(.top, spacing)
+                .overlay(alignment: .top) {
+                    if dividerBlock == 0 {
+                        Capsule()
+                            .fill((effectiveDark ? Color.white : Color.black).opacity(effectiveDark ? 0.16 : 0.10))
+                            .frame(width: 20, height: 1)
+                            .offset(y: spacing * 0.5 - 0.5)
+                    }
+                }
             }
         }
-        .padding(.vertical, EdgeSnapGeometry.sideDockFilletRadius + EdgeSnapGeometry.sideDockVerticalPadding)
-        .frame(
-            width: EdgeSnapGeometry.sideDockShapeWidth,
-            height: EdgeSnapGeometry.sideDockHeight(platformCount: platforms.count)
-        )
-        .background(
-            SideGlassSurface(shape: SideDockTabShape(side: side), palette: palette, isDark: isDark)
+        .padding(.vertical, vPad)
+        .frame(width: shapeW, height: dockH)
+        .background(dockBackground(side: side, palette: palette, isDark: isDark))
+        .scaleEffect(isDetached ? 1.04 : (isDragging ? 1.02 : 1.0))
+        .offset(x: tabOffsetX)
+        .animation(.spring(response: 0.22, dampingFraction: 0.8), value: isDragging)
+        .animation(.spring(response: 0.28, dampingFraction: 0.78), value: isDetached)
+        .frame(width: panelW, alignment: .leading)
+        .preferredColorScheme(dockStyle == .obsidianMinimalDock ? .dark : themeManager.preferredColorScheme)
+    }
+
+    @ViewBuilder
+    private func dockBackground(side: EdgeDockSide, palette: PaletteConfig, isDark: Bool) -> some View {
+        switch dockStyle {
+        case .sideGlassDock, .minimalStrip:
+            SideGlassSurface(
+                shape: SideDockTabShape(side: side, detachProgress: isDetached ? 1 : 0),
+                palette: palette,
+                isDark: isDark
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? (isDetached ? 0.48 : 0.36) : (isDetached ? 0.22 : 0.14)),
+                radius: isDetached ? 10 : 6,
+                x: isDetached ? 0 : (side == .left ? 1.5 : -1.5),
+                y: isDetached ? 4 : 1
+            )
+        case .floatingPillDock:
+            SideGlassSurface(
+                shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
+                palette: palette,
+                isDark: isDark
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.44 : 0.18),
+                radius: isDragging ? 14 : 10,
+                x: 0,
+                y: isDragging ? 6 : 4
+            )
+        case .obsidianMinimalDock:
+            ObsidianMinimalSurface(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .shadow(
-                    color: Color.black.opacity(isDark ? 0.40 : 0.16),
-                    radius: 5,
-                    x: side == .left ? 1.5 : -1.5,
-                    y: 1
+                    color: Color.black.opacity(0.42),
+                    radius: isDragging ? 14 : 10,
+                    x: 0,
+                    y: isDragging ? 6 : 4
                 )
-        )
-        .frame(width: EdgeSnapGeometry.sideDockPanelWidth, alignment: side == .left ? .leading : .trailing)
-        .preferredColorScheme(themeManager.preferredColorScheme)
+        case .compactRailDock:
+            SideGlassSurface(
+                shape: Capsule(style: .continuous),
+                palette: palette,
+                isDark: isDark
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.42 : 0.16),
+                radius: isDragging ? 12 : 8,
+                x: 0,
+                y: isDragging ? 5 : 3
+            )
+        }
     }
 }
 
@@ -295,7 +418,7 @@ struct SideDockTuckedStrip: View {
             alerts: alerts,
             accent: themeManager.activePalette.accent.color,
             isLeftSide: edge.isLeftSide,
-            dockHeight: EdgeSnapGeometry.sideDockHeight(platformCount: platforms.count)
+            dockHeight: EdgeSnapGeometry.sideDockHeight(platformCount: platforms.count, style: surfaces.floatingHUDStyle)
         )
         .accessibilityLabel(L10n.t("AI 配额侧边栏（已收起）", "AI usage dock (hidden)", language: themeManager.resolvedLanguage))
     }
@@ -534,10 +657,10 @@ private struct SideDockBadge: View {
     var alert: AlertLevel = .normal
     /// The theme colors the mark's ring is drawn in.
     let palette: PaletteConfig
+    var diameter: CGFloat = EdgeSnapGeometry.sideDockBadgeDiameter
     let action: () -> Void
 
     var body: some View {
-        let diameter = EdgeSnapGeometry.sideDockBadgeDiameter
         let ink = isDark ? Color.white.opacity(0.92) : Color.black.opacity(0.78)
         let tagColor = Color(hex: timerStore.currentTag?.colorHex ?? StudyTag.defaultColorHex)
 
@@ -594,6 +717,7 @@ private struct SideDockPlatformRing: View {
     let isDark: Bool
     let language: ResolvedLanguage
     let isHovered: Bool
+    var isCompactRail: Bool = false
     let action: () -> Void
 
     private var isConnected: Bool { snapshot.state.isConnected }
@@ -601,6 +725,10 @@ private struct SideDockPlatformRing: View {
     private var tint: Color {
         guard isConnected else { return isDark ? Color.white.opacity(0.45) : Color.black.opacity(0.38) }
         return sideDockAlertColor(snapshot.alertLevel(using: thresholds), palette: palette)
+    }
+
+    private var alertLevel: AlertLevel {
+        isConnected ? snapshot.alertLevel(using: thresholds) : .normal
     }
 
     private var percentText: String {
@@ -620,7 +748,11 @@ private struct SideDockPlatformRing: View {
     }
 
     var body: some View {
-        let diameter = EdgeSnapGeometry.sideDockBadgeDiameter
+        let diameter: CGFloat = isCompactRail ? 32 : EdgeSnapGeometry.sideDockBadgeDiameter
+        let ringStroke: CGFloat = isCompactRail ? 2.0 : 2.2
+        let iconSize: CGFloat = isCompactRail ? 16 : 18
+        let itemWidth = EdgeSnapGeometry.sideDockShapeWidth(for: isCompactRail ? .compactRailDock : .sideGlassDock)
+        let itemHeight = EdgeSnapGeometry.sideDockItemHeight(for: isCompactRail ? .compactRailDock : .sideGlassDock)
         let fraction = isConnected
             ? snapshot.displayedFraction(mode: mode, warningThreshold: thresholds.warningPercent)
             : 0
@@ -630,32 +762,34 @@ private struct SideDockPlatformRing: View {
                 ZStack {
                     Circle().fill((isDark ? Color.white : Color.black).opacity(isHovered ? (isDark ? 0.16 : 0.10) : 0.0))
                     Circle()
-                        .stroke((isDark ? Color.white : Color.black).opacity(isDark ? 0.16 : 0.10), lineWidth: 3)
-                        .padding(1.5)
+                        .stroke((isDark ? Color.white : Color.black).opacity(isDark ? 0.14 : 0.08), lineWidth: ringStroke)
+                        .padding(ringStroke * 0.5)
                     if isConnected {
                         Circle()
                             .trim(from: 0, to: CGFloat(fraction > 0 ? max(0.02, fraction) : 0))
-                            .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .stroke(tint, style: StrokeStyle(lineWidth: ringStroke, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                            .padding(1.5)
+                            .padding(ringStroke * 0.5)
                             .animation(.easeOut(duration: 0.3), value: fraction)
                     }
-                    PlatformIconView(platform: snapshot.platform, size: 19, fallbackTint: tint)
+                    PlatformIconView(platform: snapshot.platform, size: iconSize, fallbackTint: tint)
                         .opacity(isConnected ? 1 : 0.55)
                 }
                 .frame(width: diameter, height: diameter)
                 .scaleEffect(isHovered ? 1.07 : 1)
                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isHovered)
 
-                Text(percentText)
-                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .foregroundStyle(tint)
-                    .frame(height: 12)
+                if !isCompactRail {
+                    Text(percentText)
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(alertLevel == .normal ? (isDark ? Color.white.opacity(0.80) : Color.black.opacity(0.72)) : tint)
+                        .frame(height: 12)
+                }
             }
-            .frame(width: EdgeSnapGeometry.sideDockShapeWidth, height: EdgeSnapGeometry.sideDockItemHeight)
+            .frame(width: itemWidth, height: itemHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

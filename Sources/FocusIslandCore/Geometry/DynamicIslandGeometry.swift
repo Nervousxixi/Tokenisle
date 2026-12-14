@@ -448,11 +448,15 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         slotMode: IslandSlotMode,
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
         presentationStyle: IslandPresentationStyle = .floatingPill,
-        cutoutStyle: CutoutStyle = .dynamicIsland
+        cutoutStyle: CutoutStyle = .dynamicIsland,
+        yieldBubbleOffsetX: CGFloat? = nil
     ) -> CGFloat {
         // The yield bubble sits exactly where the music bubble sits on a pill cutout, close beside
         // the system island; a classic notch keeps the music bubble's gap from its own shape.
         if slotMode == .rightYieldBubble {
+            if let custom = yieldBubbleOffsetX, custom.isFinite {
+                return custom
+            }
             return presentationStyle == .legacyNotch ? notchYieldLegacyBubbleOffsetX : rightBubbleMusicOffsetX
         }
         if presentationStyle == .legacyNotch || (cutoutStyle == .none && presentationStyle == .floatingPill) {
@@ -526,6 +530,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         panelSize: CGSize,
         collapsedSize: CGSize = CGSize(width: 135, height: DynamicIslandGeometry.primaryPillHeight),
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
+        yieldBubbleOffsetX: CGFloat? = nil,
         expandedHeight: CGFloat = DynamicIslandGeometry.expandedCardSize.height,
         compactSize: CGSize = DynamicIslandGeometry.compactCardSize(showTimer: true, showUsage: true),
         completionSize: CGSize = DynamicIslandGeometry.completionCardSize
@@ -574,7 +579,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             let bottomMargin: CGFloat = presentationStyle == .legacyNotch ? 0 : m
             let h = top + drawn.height + bottomMargin
             return CGRect(
-                x: midX + collapsedOffsetX(slotMode: slotMode, primaryRightWing: primaryRightWing, presentationStyle: presentationStyle, cutoutStyle: cutoutStyle) - w * 0.5,
+                x: midX + collapsedOffsetX(slotMode: slotMode, primaryRightWing: primaryRightWing, presentationStyle: presentationStyle, cutoutStyle: cutoutStyle, yieldBubbleOffsetX: yieldBubbleOffsetX) - w * 0.5,
                 y: panelSize.height - h,
                 width: w,
                 height: h
@@ -590,6 +595,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         panelSize: CGSize,
         collapsedSize: CGSize = CGSize(width: 135, height: DynamicIslandGeometry.primaryPillHeight),
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
+        yieldBubbleOffsetX: CGFloat? = nil,
         expandedHeight: CGFloat = DynamicIslandGeometry.expandedCardSize.height,
         compactSize: CGSize = DynamicIslandGeometry.compactCardSize(showTimer: true, showUsage: true),
         completionSize: CGSize = DynamicIslandGeometry.completionCardSize,
@@ -603,6 +609,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             panelSize: panelSize,
             collapsedSize: collapsedSize,
             primaryRightWing: primaryRightWing,
+            yieldBubbleOffsetX: yieldBubbleOffsetX,
             expandedHeight: expandedHeight,
             compactSize: compactSize,
             completionSize: completionSize
@@ -617,6 +624,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             panelSize: panelSize,
             collapsedSize: collapsedSize,
             primaryRightWing: primaryRightWing,
+            yieldBubbleOffsetX: yieldBubbleOffsetX,
             expandedHeight: expandedHeight,
             compactSize: compactSize,
             completionSize: completionSize
