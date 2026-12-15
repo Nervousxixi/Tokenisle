@@ -180,7 +180,7 @@ struct ProgressRingTimerView: View {
                         .frame(width: ringSize, height: ringSize)
                         .rotationEffect(.degrees(-90))
                         .shadow(color: tagColor.opacity(0.55 * palette.glowIntensity), radius: 6)
-                        .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                        .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
 
                     // 5. Glowing leading-edge dot at exact progress tip
                     Circle()
@@ -189,7 +189,7 @@ struct ProgressRingTimerView: View {
                         .shadow(color: tagColor, radius: 5)
                         .offset(y: -(ringSize / 2))
                         .rotationEffect(.degrees(360 * fraction))
-                        .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                        .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                 }
 
                 // 5b. Idle focus block: the ring is a dial. A faint arc shows the dialed length, the

@@ -51,6 +51,7 @@ final class DynamicIslandPanelController: NSObject {
     var cardScrollMonitor: Any?
     var swipeUpAccumulated: CGFloat = 0
     var completionDismissWorkItem: DispatchWorkItem?
+    var cardUnmountWorkItem: DispatchWorkItem?
     /// A press on the collapsed island that has not been released yet: release = open the card,
     /// hold = context menu (the touch-screen stand-in for a right-click).
     var pendingPressWorkItem: DispatchWorkItem?
@@ -158,6 +159,7 @@ final class DynamicIslandPanelController: NSObject {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
+        cardUnmountWorkItem?.cancel()
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
         if let strayClickMonitorGlobal { NSEvent.removeMonitor(strayClickMonitorGlobal) }
@@ -547,12 +549,15 @@ final class DynamicIslandPanelController: NSObject {
             if islandVM.state.isCard {
                 hoverExpandWorkItem?.cancel()
                 completionDismissWorkItem?.cancel()
+                cardUnmountWorkItem?.cancel()
                 pendingPressWorkItem?.cancel()
                 pendingPressWorkItem = nil
                 removeClickOutsideMonitor()
                 removeCardDismissMonitors()
                 islandVM.state = .hidden
             }
+            islandVM.mountExpandedCard = false
+            islandVM.mountCompactCard = false
             collapsedHitPanel?.orderOut(nil)
             syncDismissBackdrop()
             panel.orderOut(nil)

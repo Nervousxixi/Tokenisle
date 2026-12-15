@@ -40,7 +40,7 @@ public final class SystemMediaMonitor: ObservableObject {
         didSet {
             guard enhancedLiveActivityEnabled != oldValue else { return }
             if enhancedLiveActivityEnabled {
-                triggerPixelProbeIfNeeded()
+                triggerPixelProbeIfNeeded(force: true)
             } else {
                 clearPixelYield(source: "pixel.disabled")
             }
@@ -111,6 +111,7 @@ public final class SystemMediaMonitor: ObservableObject {
     private var pixelDebouncer = NotchYieldDebouncer(enterSamples: 1, exitDelay: 0.5)
     private var pixelProbeTask: Task<Void, Never>?
     private var pixelFollowUpWorkItem: DispatchWorkItem?
+    private var lastPixelProbeAt: Date = .distantPast
     private var bluetoothYieldUntil: Date?
     private var bluetoothExpiryWorkItem: DispatchWorkItem?
     /// Device list + default output, merged (first signal wins, see `BluetoothConnectMerger`).
@@ -395,6 +396,7 @@ public final class SystemMediaMonitor: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
+                self?.lastPixelProbeAt = .distantPast
                 self?.invalidatePixelMonitorCache()
                 self?.refreshAllSignals()
             }
@@ -484,7 +486,7 @@ public final class SystemMediaMonitor: ObservableObject {
         updateNotchYield(source: source)
     }
 
-    private func triggerPixelProbeIfNeeded() {
+    private func triggerPixelProbeIfNeeded(force: Bool = false) {
         guard !isShutDown,
               MenuBarAgentPixelMonitor.hasScreenRecordingPermission(),
               pixelProbeTask == nil,
@@ -495,6 +497,15 @@ public final class SystemMediaMonitor: ObservableObject {
             menuBarVisible: menuBarVisible,
             hasHardwareCutout: geo.hasHardwareCutout
         ) else { return }
+
+        if !force {
+            let minInterval = MenuBarAgentIslandAnalyzer.pixelProbeInterval(
+                isYielding: pixelDebouncer.isYielding,
+                pollInterval: currentPollInterval
+            )
+            guard Date().timeIntervalSince(lastPixelProbeAt) >= minInterval - 0.05 else { return }
+        }
+        lastPixelProbeAt = Date()
 
         pixelProbeTask = Task { [weak self, pixelMonitor] in
             let result = await pixelMonitor.sample(cutoutCenterX: geo.cutoutCenterX, cutoutWidth: geo.cutoutWidth)
@@ -543,10 +554,10 @@ public final class SystemMediaMonitor: ObservableObject {
                     let item = DispatchWorkItem { [weak self] in
                         guard let self else { return }
                         self.pixelFollowUpWorkItem = nil
-                        self.triggerPixelProbeIfNeeded()
+                        self.triggerPixelProbeIfNeeded(force: true)
                     }
                     self.pixelFollowUpWorkItem = item
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
                 }
             }
         }
@@ -653,7 +664,7 @@ public final class SystemMediaMonitor: ObservableObject {
             let becameVisible = !menuBarVisible
             menuBarVisible = true
             if becameVisible {
-                triggerPixelProbeIfNeeded()
+                triggerPixelProbeIfNeeded(force: true)
             }
         } else if menuBarVisible {
             if !probe.hasFullscreenBackdrop {

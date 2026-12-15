@@ -1,5 +1,7 @@
 import SwiftUI
+import AppKit
 import Combine
+import UniformTypeIdentifiers
 import TokenisleCore
 
 // MARK: - 3. Timer
@@ -9,12 +11,17 @@ import TokenisleCore
 struct TimerSettingsPage: View, SettingsPageSupport {
     let timerStore: TimerStore
     @ObservedObject var themeManager: ThemeManager
+    @ObservedObject private var soundPlayer: TimerSoundPlayer
 
     @State private var settings: TimerSettings
+    @State private var lastAuditionedIsBreak: Bool = false
+    @State private var volumePreviewWorkItem: DispatchWorkItem?
+    @State private var importErrorText: String?
 
     init(timerStore: TimerStore, themeManager: ThemeManager) {
         self.timerStore = timerStore
         self.themeManager = themeManager
+        _soundPlayer = ObservedObject(wrappedValue: timerStore.soundPlayer)
         _settings = State(initialValue: timerStore.settings)
     }
 
@@ -183,12 +190,62 @@ struct TimerSettingsPage: View, SettingsPageSupport {
             }
             .disabled(!timerOn)
 
-            Section(t("提醒", "Sounds & Notifications")) {
+            Section {
                 Toggle(t("计时结束播放提示音", "Play Sound When a Phase Ends"), isOn: timerSetting(\.soundEnabled))
+
+                if settings.soundEnabled {
+                    soundPickerRow(
+                        title: t("专注结束铃声", "Focus Complete Sound"),
+                        selection: soundChoiceBinding(\.focusEndSound, isBreak: false, previewTag: "focus"),
+                        previewTag: "focus",
+                        isBreak: false
+                    )
+
+                    soundPickerRow(
+                        title: t("休息结束铃声", "Break Complete Sound"),
+                        selection: soundChoiceBinding(\.breakEndSound, isBreak: true, previewTag: "break"),
+                        previewTag: "break",
+                        isBreak: true
+                    )
+
+                    volumeSliderRow
+
+                    HStack(alignment: .center, spacing: 8) {
+                        rowTitle(t("自定义铃声", "Custom Sounds"))
+                        Spacer(minLength: 8)
+                        Button(t("导入音频…", "Import Audio…")) {
+                            importCustomAudio()
+                        }
+                        .controlSize(.small)
+                    }
+
+                    if let importErrorText {
+                        Text(importErrorText)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.red)
+                    }
+
+                    if !soundPlayer.customSounds.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(soundPlayer.customSounds) { item in
+                                customSoundRow(item)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
                 Toggle(
                     t("计时结束发送系统通知（专注岛弹卡片时不重复发）", "Send System Notification (Skipped When Card Shows)"),
                     isOn: timerSetting(\.notificationsEnabled)
                 )
+            } header: {
+                Text(t("提醒", "Sounds & Notifications"))
+            } footer: {
+                footnote(t(
+                    "切换铃声或调节音量时会立即试听。导入的自定义音频会自动复制到 Tokenisle 数据目录；超过 10 秒的长音频会在第 10 秒柔和淡出停止，点击完成卡片也可随时静音。",
+                    "Selecting a sound or adjusting volume previews it immediately. Imported audio is copied into Tokenisle’s data folder; tracks longer than 10 seconds fade out gently (clicking the completion card stops playback at once)."
+                ))
             }
             .disabled(!timerOn)
 
@@ -207,6 +264,220 @@ struct TimerSettingsPage: View, SettingsPageSupport {
             if settings != latest {
                 settings = latest
             }
+        }
+        .onDisappear {
+            volumePreviewWorkItem?.cancel()
+            volumePreviewWorkItem = nil
+            soundPlayer.stop()
+        }
+    }
+
+    // MARK: - Sound Controls & Live Audition
+
+    private var activeAuditionSound: TimerSoundChoice {
+        lastAuditionedIsBreak ? settings.breakEndSound : settings.focusEndSound
+    }
+
+    private func soundChoiceBinding(
+        _ keyPath: WritableKeyPath<TimerSettings, TimerSoundChoice>,
+        isBreak: Bool,
+        previewTag: String
+    ) -> Binding<TimerSoundChoice> {
+        Binding(
+            get: { settings[keyPath: keyPath] },
+            set: { newChoice in
+                lastAuditionedIsBreak = isBreak
+                var copy = timerStore.settings
+                copy[keyPath: keyPath] = newChoice
+                settings = copy
+                timerStore.updateSettings(copy)
+                soundPlayer.play(newChoice, volume: copy.soundVolume, previewTag: previewTag)
+            }
+        )
+    }
+
+    private var volumeBinding: Binding<Double> {
+        Binding(
+            get: { max(0.05, settings.soundVolume) },
+            set: { newValue in
+                let clamped = TimerSettings.clampSoundVolume(newValue)
+                var copy = timerStore.settings
+                copy.soundVolume = clamped
+                settings = copy
+                timerStore.updateSettings(copy)
+                soundPlayer.setLiveVolume(clamped)
+
+                volumePreviewWorkItem?.cancel()
+                if soundPlayer.activePreviewTag == nil {
+                    let sound = activeAuditionSound
+                    let item = DispatchWorkItem { [weak soundPlayer] in
+                        soundPlayer?.play(sound, volume: clamped, previewTag: "volume")
+                    }
+                    volumePreviewWorkItem = item
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: item)
+                }
+            }
+        )
+    }
+
+    private func soundPickerRow(
+        title: String,
+        selection: Binding<TimerSoundChoice>,
+        previewTag: String,
+        isBreak: Bool
+    ) -> some View {
+        let current = selection.wrappedValue
+        let isPlayingThis = soundPlayer.activePreviewTag == previewTag
+        let hasMissingCustom: Bool = {
+            guard case .custom(let name) = current else { return false }
+            return !soundPlayer.customSounds.contains { $0.fileName == name }
+        }()
+
+        return HStack(alignment: .center, spacing: 8) {
+            Picker(title, selection: selection) {
+                Section(t("专注乐音", "Focus Tones")) {
+                    ForEach(BuiltInFocusTone.allCases, id: \.self) { tone in
+                        Text(tone.displayName(language: themeManager.resolvedLanguage))
+                            .tag(TimerSoundChoice.focusTone(tone))
+                    }
+                }
+                Section(t("系统音效", "System Sounds")) {
+                    ForEach(SystemSoundPreset.allCases, id: \.self) { preset in
+                        Text(preset.displayName)
+                            .tag(TimerSoundChoice.system(preset.rawValue))
+                    }
+                }
+                if !soundPlayer.customSounds.isEmpty || hasMissingCustom {
+                    Section(t("我的自定义", "Custom Sounds")) {
+                        ForEach(soundPlayer.customSounds) { item in
+                            Text(item.displayName)
+                                .tag(TimerSoundChoice.custom(item.fileName))
+                        }
+                        if hasMissingCustom {
+                            Text(current.displayName(language: themeManager.resolvedLanguage))
+                                .tag(current)
+                        }
+                    }
+                }
+            }
+
+            Button {
+                lastAuditionedIsBreak = isBreak
+                if isPlayingThis {
+                    soundPlayer.stop()
+                } else {
+                    soundPlayer.play(current, volume: settings.soundVolume, previewTag: previewTag)
+                }
+            } label: {
+                Image(systemName: isPlayingThis ? "stop.fill" : "play.fill")
+                    .font(.system(size: 11))
+                    .frame(width: 14, height: 14)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help(isPlayingThis ? t("停止试听", "Stop Preview") : t("试听", "Preview"))
+        }
+    }
+
+    private var volumeSliderRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            rowTitle(t("提示音量", "Volume"))
+            Spacer(minLength: 8)
+            Image(systemName: "speaker.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Slider(value: volumeBinding, in: 0.05...1.0) { editing in
+                if !editing {
+                    volumePreviewWorkItem?.cancel()
+                    volumePreviewWorkItem = nil
+                    soundPlayer.play(activeAuditionSound, volume: settings.soundVolume, previewTag: "volume")
+                }
+            }
+            .frame(width: 140)
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Text("\(Int((max(0.05, settings.soundVolume) * 100).rounded()))%")
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 36, alignment: .trailing)
+        }
+    }
+
+    private func customSoundRow(_ item: CustomSoundItem) -> some View {
+        let previewTag = "custom:\(item.fileName)"
+        let isPlayingThis = soundPlayer.activePreviewTag == previewTag
+        return HStack(spacing: 8) {
+            Image(systemName: "music.note")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Text(item.displayName)
+                .font(.system(size: 12))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            Button {
+                if isPlayingThis {
+                    soundPlayer.stop()
+                } else {
+                    soundPlayer.play(.custom(item.fileName), volume: settings.soundVolume, previewTag: previewTag)
+                }
+            } label: {
+                Image(systemName: isPlayingThis ? "stop.fill" : "play.fill")
+                    .font(.system(size: 10))
+            }
+            .buttonStyle(.borderless)
+            .help(isPlayingThis ? t("停止试听", "Stop Preview") : t("试听", "Preview"))
+
+            Button(role: .destructive) {
+                try? timerStore.removeCustomSound(fileName: item.fileName)
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help(t("删除此自定义铃声", "Delete Custom Sound"))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private func importCustomAudio() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = t("导入", "Import")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let item = try soundPlayer.importCustomSound(from: url)
+            importErrorText = nil
+            let choice = TimerSoundChoice.custom(item.fileName)
+            var copy = timerStore.settings
+            if lastAuditionedIsBreak {
+                copy.breakEndSound = choice
+            } else {
+                copy.focusEndSound = choice
+            }
+            settings = copy
+            timerStore.updateSettings(copy)
+            soundPlayer.play(choice, volume: copy.soundVolume, previewTag: lastAuditionedIsBreak ? "break" : "focus")
+        } catch let error as CustomSoundLibrary.ImportError {
+            switch error {
+            case .unsupportedFormat:
+                importErrorText = t("不支持该音频格式，请选择 mp3 / m4a / wav / aiff / caf / aac / flac。", "Unsupported audio format. Choose mp3, m4a, wav, aiff, caf, aac, or flac.")
+            case .fileTooLarge:
+                importErrorText = t("文件超过 50 MB 限制。", "Audio file exceeds the 50 MB limit.")
+            case .unreadable, .copyFailed, .invalidFileName:
+                importErrorText = t("无法读取或复制该音频文件。", "Could not read or copy that audio file.")
+            }
+        } catch {
+            importErrorText = t("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)")
         }
     }
 }

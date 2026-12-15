@@ -181,6 +181,9 @@ public struct TimerSettings: Codable, Equatable, Sendable {
     public var longBreakMinutes: Int
     public var stopwatchCycleMinutes: Int
     public var soundEnabled: Bool
+    public var focusEndSound: TimerSoundChoice
+    public var breakEndSound: TimerSoundChoice
+    public var soundVolume: Double
     public var notificationsEnabled: Bool
     /// Keep the display awake while a Pomodoro focus block is running (off by default).
     public var keepAwakeDuringFocus: Bool
@@ -192,12 +195,29 @@ public struct TimerSettings: Codable, Equatable, Sendable {
         focusDurationSeconds ?? (max(1, focusMinutes) * 60)
     }
 
+    public static func clampSoundVolume(_ value: Double) -> Double {
+        guard value.isFinite else { return 0.8 }
+        return min(max(value, 0.0), 1.0)
+    }
+
+    public func sound(for completedPhase: PomodoroPhase) -> TimerSoundChoice {
+        switch completedPhase {
+        case .focus:
+            return focusEndSound
+        case .shortBreak, .longBreak:
+            return breakEndSound
+        }
+    }
+
     public init(
         focusMinutes: Int = 25,
         shortBreakMinutes: Int = 5,
         longBreakMinutes: Int = 15,
         stopwatchCycleMinutes: Int = 60,
         soundEnabled: Bool = true,
+        focusEndSound: TimerSoundChoice = .defaultFocusEnd,
+        breakEndSound: TimerSoundChoice = .defaultBreakEnd,
+        soundVolume: Double = 0.8,
         notificationsEnabled: Bool = true,
         focusDurationSeconds: Int? = nil,
         focusPresetSeconds: [Int] = TimerSettings.defaultFocusPresetSeconds,
@@ -210,6 +230,9 @@ public struct TimerSettings: Codable, Equatable, Sendable {
         self.longBreakMinutes = longBreakMinutes
         self.stopwatchCycleMinutes = stopwatchCycleMinutes
         self.soundEnabled = soundEnabled
+        self.focusEndSound = focusEndSound
+        self.breakEndSound = breakEndSound
+        self.soundVolume = Self.clampSoundVolume(soundVolume)
         self.notificationsEnabled = notificationsEnabled
         self.keepAwakeDuringFocus = keepAwakeDuringFocus
     }
@@ -224,6 +247,9 @@ public struct TimerSettings: Codable, Equatable, Sendable {
         longBreakMinutes = c.lenient(Int.self, forKey: .longBreakMinutes) ?? d.longBreakMinutes
         stopwatchCycleMinutes = c.lenient(Int.self, forKey: .stopwatchCycleMinutes) ?? d.stopwatchCycleMinutes
         soundEnabled = c.lenient(Bool.self, forKey: .soundEnabled) ?? d.soundEnabled
+        focusEndSound = c.lenient(TimerSoundChoice.self, forKey: .focusEndSound) ?? d.focusEndSound
+        breakEndSound = c.lenient(TimerSoundChoice.self, forKey: .breakEndSound) ?? d.breakEndSound
+        soundVolume = Self.clampSoundVolume(c.lenient(Double.self, forKey: .soundVolume) ?? d.soundVolume)
         notificationsEnabled = c.lenient(Bool.self, forKey: .notificationsEnabled) ?? d.notificationsEnabled
         keepAwakeDuringFocus = c.lenient(Bool.self, forKey: .keepAwakeDuringFocus) ?? d.keepAwakeDuringFocus
         // Missing in files written before presets could be changed: the defaults.

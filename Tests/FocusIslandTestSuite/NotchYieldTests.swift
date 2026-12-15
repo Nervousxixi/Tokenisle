@@ -206,6 +206,10 @@ extension TokenisleTestRunner {
 
             check(!MenuBarAgentIslandAnalyzer.shouldRunPixelProbe(enhancedEnabled: true, menuBarVisible: false, hasHardwareCutout: true), "pixel probe is suppressed when menu bar is hidden (Full-Screen)")
             check(MenuBarAgentIslandAnalyzer.shouldRunPixelProbe(enhancedEnabled: true, menuBarVisible: true, hasHardwareCutout: true), "pixel probe runs when enhanced mode, menu bar, and cutout are active")
+
+            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: true, pollInterval: 1.0) == 0.5, "active yield pixel probe polls at 0.5s")
+            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: false, pollInterval: 1.0) == 2.5, "idle pixel probe throttles to 2.5s")
+            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: false, pollInterval: 2.0) == 4.0, "eco idle pixel probe throttles to 4.0s")
         }
     }
 }

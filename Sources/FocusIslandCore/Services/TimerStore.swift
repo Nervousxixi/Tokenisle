@@ -253,6 +253,7 @@ public final class TimerStore: ObservableObject {
     private var lockedPhaseDuration: TimeInterval?
     private var ticker: Timer?
     private let paths: PersistencePaths
+    public let soundPlayer: TimerSoundPlayer
     private let enableSystemAlerts: Bool
     private let monotonicNow: () -> TimeInterval
     private let wallNow: () -> Date
@@ -270,6 +271,7 @@ public final class TimerStore: ObservableObject {
         wallNow: @escaping () -> Date = { Date() }
     ) {
         self.paths = paths
+        self.soundPlayer = TimerSoundPlayer(paths: paths)
         self.enableSystemAlerts = enableSystemAlerts
         self.monotonicNow = monotonicNow
         self.wallNow = wallNow
@@ -909,7 +911,27 @@ public final class TimerStore: ObservableObject {
 
     public func updateSettings(_ newSettings: TimerSettings) {
         settings = Self.clamped(newSettings)
+        if !settings.soundEnabled {
+            soundPlayer.stop()
+        }
         saveState()
+    }
+
+    public func removeCustomSound(fileName: String) throws {
+        try soundPlayer.deleteCustomSound(fileName: fileName)
+        var updated = settings
+        var changed = false
+        if updated.focusEndSound == .custom(fileName) {
+            updated.focusEndSound = .defaultFocusEnd
+            changed = true
+        }
+        if updated.breakEndSound == .custom(fileName) {
+            updated.breakEndSound = .defaultBreakEnd
+            changed = true
+        }
+        if changed {
+            updateSettings(updated)
+        }
     }
 
     public static func clamped(_ s: TimerSettings) -> TimerSettings {
@@ -926,6 +948,7 @@ public final class TimerStore: ObservableObject {
         c.longBreakMinutes = clamp(s.longBreakMinutes, longBreakMinutesRange)
         c.stopwatchCycleMinutes = clamp(s.stopwatchCycleMinutes, stopwatchCycleMinutesRange)
         c.focusPresetSeconds = TimerSettings.normalizedFocusPresets(s.focusPresetSeconds)
+        c.soundVolume = TimerSettings.clampSoundVolume(s.soundVolume)
         return c
     }
 
@@ -944,7 +967,10 @@ public final class TimerStore: ObservableObject {
     /// every view observing the store then re-renders. Clearing an already-clear completion card
     /// (each Start, each dismissal) or resetting an idle timer used to do exactly that.
     private func clearCompletionInfo() {
-        if activeCompletionInfo != nil { activeCompletionInfo = nil }
+        if activeCompletionInfo != nil {
+            activeCompletionInfo = nil
+            soundPlayer.stop()
+        }
     }
 
     private func setIfChanged<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<TimerStore, Value>, _ value: Value) {
@@ -1125,7 +1151,11 @@ public final class TimerStore: ObservableObject {
             islandPresentsCompletion: islandPresentsCompletion
         )
         if plan.playAppSound {
-            NSSound(named: "Glass")?.play()
+            soundPlayer.play(
+                settings.sound(for: completedPhase),
+                volume: settings.soundVolume,
+                previewTag: "alarm"
+            )
         }
         guard plan.sendBanner else { return }
         let content = UNMutableNotificationContent()

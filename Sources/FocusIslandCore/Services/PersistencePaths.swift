@@ -37,4 +37,6 @@ public struct PersistencePaths: Sendable {
     public var tokenLedgerSettingsURL: URL { baseDirectory.appendingPathComponent("token_ledger.json") }
     /// Token Ledger: per-log-file token counts, so a relaunch re-reads only changed logs.
     public var tokenLedgerCacheURL: URL { baseDirectory.appendingPathComponent("token_ledger_cache.json") }
+    /// Imported user notification audio files.
+    public var customSoundsDirectory: URL { baseDirectory.appendingPathComponent("Sounds", isDirectory: true) }
 }

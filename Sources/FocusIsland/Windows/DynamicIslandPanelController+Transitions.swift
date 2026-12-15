@@ -10,6 +10,8 @@ extension DynamicIslandPanelController {
         guard themeManager.surfaces.showDynamicIsland else { return }
         hoverExpandWorkItem?.cancel()
         completionDismissWorkItem?.cancel()
+        cardUnmountWorkItem?.cancel()
+        islandVM.mountCompactCard = true
         lastExpandedAt = Date()
         panel?.level = cardWindowLevel
         panel?.ignoresMouseEvents = false
@@ -18,6 +20,7 @@ extension DynamicIslandPanelController {
         withAnimation(.spring(duration: 0.42, bounce: 0.16)) {
             islandVM.state = .compact
         }
+        scheduleCardUnmount(after: 0.45)
         syncCollapsedHitPanel()
         syncDismissBackdrop()
         timerStore.dismissCompletionInfo()
@@ -49,6 +52,8 @@ extension DynamicIslandPanelController {
         guard themeManager.surfaces.showDynamicIsland else { return }
         hoverExpandWorkItem?.cancel()
         completionDismissWorkItem?.cancel()
+        cardUnmountWorkItem?.cancel()
+        islandVM.mountExpandedCard = true
         lastExpandedAt = Date()
         panel?.level = cardWindowLevel
         panel?.ignoresMouseEvents = false
@@ -57,6 +62,7 @@ extension DynamicIslandPanelController {
         withAnimation(.spring(duration: 0.48, bounce: 0.14)) {
             islandVM.state = .expanded
         }
+        scheduleCardUnmount(after: 0.45)
         syncCollapsedHitPanel()
         syncDismissBackdrop()
         // Opening the full dashboard answers the completion card.
@@ -71,6 +77,7 @@ extension DynamicIslandPanelController {
         lastCollapsedAt = Date()
         hoverExpandWorkItem?.cancel()
         completionDismissWorkItem?.cancel()
+        cardUnmountWorkItem?.cancel()
         removeClickOutsideMonitor()
         removeCardDismissMonitors()
         let wasAlert = (islandVM.state == .completionAlert)
@@ -78,6 +85,7 @@ extension DynamicIslandPanelController {
         withAnimation(.spring(duration: 0.40, bounce: 0.04)) {
             islandVM.state = nextState
         }
+        scheduleCardUnmount(after: 0.45)
         syncDismissBackdrop()
         // Back under the system island layer right away: the collapsed shape never overlaps it.
         panel?.level = currentCollapsedVisualLevel
@@ -104,6 +112,7 @@ extension DynamicIslandPanelController {
             return
         }
         hoverExpandWorkItem?.cancel()
+        cardUnmountWorkItem?.cancel()
         // The small card may have been open when the phase ended: its click-outside monitor would
         // otherwise close the completion card on the next click in another app.
         removeClickOutsideMonitor()
@@ -116,6 +125,7 @@ extension DynamicIslandPanelController {
         withAnimation(.spring(duration: 0.50, bounce: 0.16)) {
             islandVM.state = .completionAlert
         }
+        scheduleCardUnmount(after: 0.45)
         syncCollapsedHitPanel()
         syncDismissBackdrop()
         // No click-outside dismissal here: the user is usually mid-click in another app when a phase
@@ -137,6 +147,22 @@ extension DynamicIslandPanelController {
         }
         completionDismissWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.completionAutoDismissSeconds, execute: item)
+    }
+
+    private func scheduleCardUnmount(after delay: TimeInterval) {
+        cardUnmountWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.cardUnmountWorkItem = nil
+            if self.islandVM.state != .expanded && self.islandVM.mountExpandedCard {
+                self.islandVM.mountExpandedCard = false
+            }
+            if self.islandVM.state != .compact && self.islandVM.mountCompactCard {
+                self.islandVM.mountCompactCard = false
+            }
+        }
+        cardUnmountWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
     // MARK: - Quick Toggle

@@ -11,6 +11,7 @@ public enum TokenisleTestSuite {
     public static func runAll() -> TestRunResult {
         let harness = TestHarness()
         TokenisleTestRunner.runTimerStoreTests(harness)
+        TokenisleTestRunner.runTimerSoundTests(harness)
         TokenisleTestRunner.runTimerPrimaryActionTests(harness)
         TokenisleTestRunner.runGeometryTests(harness)
         TokenisleTestRunner.runClassicNotchTests(harness)

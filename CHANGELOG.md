@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-15
+### Added
+- **Customizable timer completion sounds with live preview.** Added 6 pure-Swift synthesized stereo focus tones (Zen Bowl, Wind Chime, Warm Marimba, Crystal Bell, Soft Droplet, Gentle Pulse), 14 macOS system sounds, custom audio import (`.mp3`, `.m4a`, `.wav`, `.aiff`, `.aif`, `.caf`, `.aac`, `.flac`, copied into `Sounds/` inside Tokenisle's data folder, 50 MB limit), separate **Focus Complete** and **Break Complete** sound pickers, a shared **Volume** slider (5%–100%) with instant live auditioning on selection and volume change, and automatic 10-second gentle fade-out for long custom tracks (stopping immediately when acting on or dismissing the completion card).
+
+### Fixed
+- **Major CPU and Energy Impact optimization.** Lazy-mounts and auto-unmounts hidden expanded/compact island cards `0.45s` after collapse so collapsed state never renders invisible offscreen blur/gradient subtrees; removes continuous 120Hz `.linear(duration: 1.0)` progress animations while running across all island/dock/strip rings and removes `EdgeStripView`'s permanent `.repeatForever` shadow-blur loop; throttles idle ScreenCaptureKit Live Activity pixel probing to `2.5s` (`4.0s+` in eco mode, `0.5s` while yielding).
+
 ## [1.2.1] - 2026-12-15
 ### Fixed
 - **Full-Screen Space visibility on pill-cutout displays.** When macOS hides the menu bar in a Full-Screen Space, `MenuBarAgent` raises an opaque black `1512×45` top bar to layer 25. `IslandWindowLevelPolicy.collapsedLevels(..., menuBarVisible:)` now elevates both the collapsed canvas and hit panel to layer 27 while `!menuBarVisible` (dropping back to normal levels when the menu bar slides down), `SystemMediaMonitor.menuBarVisible` is published and tracked across fixed slot overrides as well, and `DynamicIslandPanelController` re-orders on `$menuBarVisible` and `NSWorkspace.activeSpaceDidChangeNotification`.

@@ -501,6 +501,11 @@ public enum MenuBarAgentIslandAnalyzer {
         enhancedEnabled && menuBarVisible && hasHardwareCutout
     }
 
+    public static func pixelProbeInterval(isYielding: Bool, pollInterval: TimeInterval) -> TimeInterval {
+        if isYielding { return 0.5 }
+        return pollInterval > 1.2 ? max(pollInterval, 4.0) : 2.5
+    }
+
     public static func yieldBubbleOffsetX(
         measuredRightEdge: CGFloat?,
         presentationStyle: IslandPresentationStyle

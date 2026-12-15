@@ -9,8 +9,6 @@ struct EdgeStripView: View {
     /// Strip width in points (`2...10`). Nil follows `surfaces.floatingHUDStripWidth` live.
     var stripWidth: CGFloat? = nil
 
-    @State private var pulse = false
-
     var body: some View {
         let hidden = invisibleWhenIdle && !timerStore.isRunning
         let fraction = timerStore.completedFraction
@@ -49,10 +47,10 @@ struct EdgeStripView: View {
                                 height: max(CGFloat(8), width, length * CGFloat(max(fraction, 0.15)))
                             )
                             .shadow(
-                                color: tagColor.opacity(pulse ? 0.95 : 0.45),
-                                radius: (pulse ? 6 : 3) * min(glowScale, 2)
+                                color: tagColor.opacity(timerStore.isRunning ? 0.85 : 0.45),
+                                radius: (timerStore.isRunning ? 5 : 3) * min(glowScale, 2)
                             )
-                            .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                            .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                     } else {
                         Capsule(style: .continuous)
                             .fill(tagColor.opacity(0.65))
@@ -63,11 +61,6 @@ struct EdgeStripView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge.isLeftSide ? .leading : .trailing)
                 .padding(.horizontal, 2)
                 .animation(.easeOut(duration: 0.15), value: width)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
-                        pulse = true
-                    }
-                }
             }
         }
         .frame(width: EdgeSnapGeometry.stripHitZoneThickness(forStripWidth: width), height: EdgeSnapGeometry.hitZoneLength)

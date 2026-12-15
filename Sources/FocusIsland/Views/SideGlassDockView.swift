@@ -679,7 +679,7 @@ private struct SideDockBadge: View {
                         .rotationEffect(.degrees(-90))
                         .padding(1.25)
                         .shadow(color: tagColor.opacity(0.55), radius: 2)
-                        .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                        .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                     Text(timerStore.compactSideBubbleText)
                         .font(.system(size: 10.5, weight: .bold, design: .rounded))
                         .monospacedDigit()

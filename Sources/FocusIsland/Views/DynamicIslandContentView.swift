@@ -24,6 +24,10 @@ final class DynamicIslandViewModel: ObservableObject {
     @Published var expandedHeight: CGFloat = DynamicIslandGeometry.expandedCardSize.height
     @Published var compactSize: CGSize = DynamicIslandGeometry.compactCardSize(showTimer: true, showUsage: true)
     @Published var completionSize: CGSize = DynamicIslandGeometry.completionCardSize
+    /// Cards are mounted only while open or animating open/closed so collapsed state never renders
+    /// invisible offscreen blur/gradient subtrees every second.
+    @Published var mountExpandedCard: Bool = false
+    @Published var mountCompactCard: Bool = false
     /// Set by the panel only under `TOKENISLE_NOTCH_DIAG=1`: told where SwiftUI laid out the island
     /// shell (canvas coordinates, offset included) whenever that frame changes.
     var onIslandFrameChange: ((CGRect) -> Void)?
@@ -208,53 +212,57 @@ struct DynamicIslandContentView: View {
                     .scaleEffect(isCard ? 0.96 : 1.0, anchor: .top)
                     .allowsHitTesting(false)
 
-                    // 2. Pre-mounted expanded dashboard
-                    MainDashboardView(
-                        timerStore: timerStore,
-                        themeManager: themeManager,
-                        usageCoordinator: usageCoordinator,
-                        style: .appleIsland,
-                        includeShadowPadding: false,
-                        isLegacyNotch: isNotch,
-                        notchSafeTop: vm.safeAreaTop,
-                        isPinned: false,
-                        showPinButton: false,
-                        onOpenSettings: onOpenSettings,
-                        onConnectPlatform: onConnectPlatform,
-                        onCollapse: onCollapse,
-                        onOpenHistory: onOpenHistory,
-                        keepAwake: keepAwake
-                    )
-                    // This view re-renders on every timer tick; the dashboard (mounted even while
-                    // hidden) only re-renders when its own inputs or observed objects change.
-                    .equatable()
-                    .padding(.horizontal, isNotch ? 12 : 0)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear.preference(key: DashboardHeightKey.self, value: proxy.size.height)
+                    // 2. Lazy-mounted expanded dashboard
+                    if isExpanded || vm.mountExpandedCard {
+                        MainDashboardView(
+                            timerStore: timerStore,
+                            themeManager: themeManager,
+                            usageCoordinator: usageCoordinator,
+                            style: .appleIsland,
+                            includeShadowPadding: false,
+                            isLegacyNotch: isNotch,
+                            notchSafeTop: vm.safeAreaTop,
+                            isPinned: false,
+                            showPinButton: false,
+                            onOpenSettings: onOpenSettings,
+                            onConnectPlatform: onConnectPlatform,
+                            onCollapse: onCollapse,
+                            onOpenHistory: onOpenHistory,
+                            keepAwake: keepAwake
+                        )
+                        // This view re-renders on every timer tick; the dashboard only re-renders when
+                        // its own inputs or observed objects change while open.
+                        .equatable()
+                        .padding(.horizontal, isNotch ? 12 : 0)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: DashboardHeightKey.self, value: proxy.size.height)
+                            }
+                        )
+                        .onPreferenceChange(DashboardHeightKey.self) { measured in
+                            guard measured > 0 else { return }
+                            let height = DynamicIslandGeometry.clampedExpandedHeight(measured)
+                            if abs(vm.expandedHeight - height) > 0.5 {
+                                vm.expandedHeight = height
+                            }
                         }
-                    )
-                    .onPreferenceChange(DashboardHeightKey.self) { measured in
-                        guard measured > 0 else { return }
-                        let height = DynamicIslandGeometry.clampedExpandedHeight(measured)
-                        if abs(vm.expandedHeight - height) > 0.5 {
-                            vm.expandedHeight = height
-                        }
+                        .opacity(isExpanded ? 1 : 0)
+                        .blur(radius: isExpanded ? 0 : 8)
+                        .scaleEffect(isExpanded ? 1.0 : 0.95, anchor: .top)
+                        .allowsHitTesting(isExpanded)
                     }
-                    .opacity(isExpanded ? 1 : 0)
-                    .blur(radius: isExpanded ? 0 : 8)
-                    .scaleEffect(isExpanded ? 1.0 : 0.95, anchor: .top)
-                    .allowsHitTesting(isExpanded)
 
                     // 2b. Small control card
-                    compactCard(palette: palette)
-                        .frame(width: vm.compactSize.width, height: vm.compactSize.height)
-                        .padding(.horizontal, isNotch ? 12 : 0)
-                        .opacity(isCompact ? 1 : 0)
-                        .blur(radius: isCompact ? 0 : 8)
-                        .scaleEffect(isCompact ? 1.0 : 0.95, anchor: .top)
-                        .allowsHitTesting(isCompact)
+                    if isCompact || vm.mountCompactCard {
+                        compactCard(palette: palette)
+                            .frame(width: vm.compactSize.width, height: vm.compactSize.height)
+                            .padding(.horizontal, isNotch ? 12 : 0)
+                            .opacity(isCompact ? 1 : 0)
+                            .blur(radius: isCompact ? 0 : 8)
+                            .scaleEffect(isCompact ? 1.0 : 0.95, anchor: .top)
+                            .allowsHitTesting(isCompact)
+                    }
 
                     // 3. Phase-completion card
                     if let info = timerStore.activeCompletionInfo {
@@ -431,7 +439,7 @@ struct DynamicIslandContentView: View {
                         style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
                     )
                     .shadow(color: tagColor.opacity(0.85), radius: 2.5)
-                    .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                    .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
             }
 
             HStack(spacing: 0) {
@@ -451,7 +459,7 @@ struct DynamicIslandContentView: View {
                                 .trim(from: 0, to: timerStore.hasActiveSession ? max(fraction, 0.02) : 1)
                                 .stroke(tagColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
-                                .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                                .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                         }
                         .frame(width: 11, height: 11)
                         .shadow(color: tagColor.opacity(timerStore.isRunning ? 0.8 : 0.3), radius: 2.5)
@@ -675,7 +683,7 @@ struct DynamicIslandContentView: View {
                     .trim(from: 0, to: fraction)
                     .stroke(tagColor, style: StrokeStyle(lineWidth: Self.outerRingWidth, lineCap: .round))
                     .shadow(color: tagColor.opacity(0.6), radius: 1.5)
-                    .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                    .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
             }
         }
         .animation(.easeOut(duration: 0.2), value: vm.isHovering)
@@ -711,7 +719,7 @@ struct DynamicIslandContentView: View {
                         )
                         .rotationEffect(.degrees(-90))
                         .shadow(color: tagColor.opacity(0.85), radius: 2.5)
-                        .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                        .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                 } else if vm.isHovering {
                     Circle()
                         .strokeBorder(tagColor.opacity(0.40), lineWidth: 1.0)
@@ -761,7 +769,7 @@ struct DynamicIslandContentView: View {
                             style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
                         )
                         .shadow(color: tagColor.opacity(0.85), radius: 2.5)
-                        .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                        .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                 } else if vm.isHovering {
                     Capsule()
                         .strokeBorder(tagColor.opacity(0.40), lineWidth: 1.0)
@@ -815,7 +823,7 @@ struct DynamicIslandContentView: View {
                                     .trim(from: 0, to: timerStore.hasActiveSession ? max(fraction, 0.02) : 1)
                                     .stroke(tagColor, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                                     .rotationEffect(.degrees(-90))
-                                    .animation(timerStore.isRunning ? .linear(duration: 1.0) : .easeOut(duration: 0.25), value: fraction)
+                                    .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                             }
                             .frame(width: 15, height: 15)
                             .accessibilityLabel(timerStore.currentTag?.name ?? t("学习", "Study"))
