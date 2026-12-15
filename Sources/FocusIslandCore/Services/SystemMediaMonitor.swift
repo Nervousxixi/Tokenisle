@@ -42,15 +42,7 @@ public final class SystemMediaMonitor: ObservableObject {
             if enhancedLiveActivityEnabled {
                 triggerPixelProbeIfNeeded()
             } else {
-                pixelProbeTask?.cancel()
-                pixelProbeTask = nil
-                pixelFollowUpWorkItem?.cancel()
-                pixelFollowUpWorkItem = nil
-                pixelDebouncer = NotchYieldDebouncer(enterSamples: 1, exitDelay: 0.5)
-                if yieldBubbleMeasuredRightEdge != nil {
-                    yieldBubbleMeasuredRightEdge = nil
-                }
-                updateNotchYield(source: "pixel.disabled")
+                clearPixelYield(source: "pixel.disabled")
             }
         }
     }
@@ -69,7 +61,7 @@ public final class SystemMediaMonitor: ObservableObject {
         }
     }
 
-    private var menuBarVisible: Bool = true
+    @Published public private(set) var menuBarVisible: Bool = true
     private var audioActive: Bool = false
     private var captureActive: Bool = false
     private var explicitPlayerPlaying: Bool = false
@@ -403,6 +395,7 @@ public final class SystemMediaMonitor: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
+                self?.invalidatePixelMonitorCache()
                 self?.refreshAllSignals()
             }
         }
@@ -479,21 +472,36 @@ public final class SystemMediaMonitor: ObservableObject {
         Task { await pixelMonitor.invalidateCache() }
     }
 
+    private func clearPixelYield(source: String) {
+        pixelProbeTask?.cancel()
+        pixelProbeTask = nil
+        pixelFollowUpWorkItem?.cancel()
+        pixelFollowUpWorkItem = nil
+        pixelDebouncer = NotchYieldDebouncer(enterSamples: 1, exitDelay: 0.5)
+        if yieldBubbleMeasuredRightEdge != nil {
+            yieldBubbleMeasuredRightEdge = nil
+        }
+        updateNotchYield(source: source)
+    }
+
     private func triggerPixelProbeIfNeeded() {
         guard !isShutDown,
-              enhancedLiveActivityEnabled,
               MenuBarAgentPixelMonitor.hasScreenRecordingPermission(),
               pixelProbeTask == nil,
               let screen = DynamicIslandGeometry.preferredScreen() else { return }
         let geo = DynamicIslandGeometry(screen: screen)
-        guard geo.hasHardwareCutout else { return }
+        guard MenuBarAgentIslandAnalyzer.shouldRunPixelProbe(
+            enhancedEnabled: enhancedLiveActivityEnabled,
+            menuBarVisible: menuBarVisible,
+            hasHardwareCutout: geo.hasHardwareCutout
+        ) else { return }
 
         pixelProbeTask = Task { [weak self, pixelMonitor] in
             let result = await pixelMonitor.sample(cutoutCenterX: geo.cutoutCenterX, cutoutWidth: geo.cutoutWidth)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.pixelProbeTask = nil
-                guard !self.isShutDown, self.enhancedLiveActivityEnabled else { return }
+                guard !self.isShutDown, self.enhancedLiveActivityEnabled, self.menuBarVisible else { return }
 
                 let now = Date()
                 let detected: Bool
@@ -547,8 +555,7 @@ public final class SystemMediaMonitor: ObservableObject {
     /// Called on pointer movement so hovering to/away from the top edge in Full-Screen updates
     /// the island immediately instead of waiting for the 1s poll timer.
     public func handleMousePositionChanged() {
-        guard needsTopEdgeMouseTracking,
-              Self.slotNeedsSignals(slotOverride) else { return }
+        guard needsTopEdgeMouseTracking else { return }
         let now = Date()
         guard now.timeIntervalSince(lastMouseProbeAt) >= 0.06 else { return }
         lastMouseProbeAt = now
@@ -618,9 +625,10 @@ public final class SystemMediaMonitor: ObservableObject {
                 self.probeInFlight = false
                 guard !self.isShutDown else { return }
                 self.applyNotchWindows(result.topWindows, region: result.notchRegion)
-                // A fixed position chosen meanwhile ignores the signals; nothing to apply.
+                self.applyMenuBarVisibility(from: result.snapshot)
+                // A fixed position chosen meanwhile ignores the media signals; nothing to apply.
                 if Self.slotNeedsSignals(self.slotOverride) {
-                    self.applyProbeResult(result)
+                    self.applyMediaSignals(result)
                 }
                 if let next = self.pendingProbeMode {
                     self.pendingProbeMode = nil
@@ -630,8 +638,7 @@ public final class SystemMediaMonitor: ObservableObject {
         }
     }
 
-    private func applyProbeResult(_ result: ProbeResult) {
-        let probe = result.snapshot
+    private func applyMenuBarVisibility(from probe: MenuBarProbeSnapshot) {
         lastFullscreenBackdropSeen = probe.hasFullscreenBackdrop
         let eval = Self.evaluateMenuBarVisible(
             snapshot: probe,
@@ -640,6 +647,36 @@ public final class SystemMediaMonitor: ObservableObject {
         fullscreenRevealLatched = eval.nextFullscreenRevealed
         let rawMenuBarVisible = eval.menuBarVisible
 
+        if rawMenuBarVisible {
+            fullscreenHideGraceWorkItem?.cancel()
+            fullscreenHideGraceWorkItem = nil
+            let becameVisible = !menuBarVisible
+            menuBarVisible = true
+            if becameVisible {
+                triggerPixelProbeIfNeeded()
+            }
+        } else if menuBarVisible {
+            if !probe.hasFullscreenBackdrop {
+                fullscreenHideGraceWorkItem?.cancel()
+                fullscreenHideGraceWorkItem = nil
+                menuBarVisible = false
+                clearPixelYield(source: "fullscreen.menuBarHidden")
+            } else if fullscreenHideGraceWorkItem == nil {
+                // Match macOS's menu bar slide-up delay (~0.35s) before claiming the center island.
+                let item = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.fullscreenHideGraceWorkItem = nil
+                    self.menuBarVisible = false
+                    self.clearPixelYield(source: "fullscreen.menuBarHidden")
+                    self.recomputeSlotMode()
+                }
+                fullscreenHideGraceWorkItem = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+            }
+        }
+    }
+
+    private func applyMediaSignals(_ result: ProbeResult) {
         if let outputRunning = result.outputRunning {
             outputDeviceRunning = outputRunning
         }
@@ -650,28 +687,6 @@ public final class SystemMediaMonitor: ObservableObject {
             outputDeviceRunning: outputDeviceRunning,
             explicitPlayerPlaying: explicitPlayerPlaying
         )
-
-        if rawMenuBarVisible {
-            fullscreenHideGraceWorkItem?.cancel()
-            fullscreenHideGraceWorkItem = nil
-            menuBarVisible = true
-        } else if menuBarVisible {
-            if !probe.hasFullscreenBackdrop {
-                fullscreenHideGraceWorkItem?.cancel()
-                fullscreenHideGraceWorkItem = nil
-                menuBarVisible = false
-            } else if fullscreenHideGraceWorkItem == nil {
-                // Match macOS's menu bar slide-up delay (~0.35s) before claiming the center island.
-                let item = DispatchWorkItem { [weak self] in
-                    guard let self else { return }
-                    self.fullscreenHideGraceWorkItem = nil
-                    self.menuBarVisible = false
-                    self.recomputeSlotMode()
-                }
-                fullscreenHideGraceWorkItem = item
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
-            }
-        }
 
         captureActive = newCapture
 

@@ -43,7 +43,7 @@ public actor MenuBarAgentPixelMonitor {
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 let candidates = content.windows.filter { $0.owningApplication?.applicationName == "MenuBarAgent" }
-                guard let found = candidates.first(where: { $0.windowLayer == 26 }) ?? candidates.first else {
+                guard let found = candidates.first(where: { $0.windowLayer == 26 }) else {
                     return nil
                 }
                 cachedWindow = found

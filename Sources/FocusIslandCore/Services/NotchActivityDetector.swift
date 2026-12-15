@@ -474,6 +474,14 @@ public enum MenuBarAgentIslandAnalyzer {
         let leftmost = first.lowerBound
         let rightmost = last.upperBound
         let spanWidth = CGFloat(rightmost - leftmost + 1)
+        let fullBarThreshold = CGFloat(alphas.count) - 4
+        if spanWidth >= fullBarThreshold {
+            return SystemIslandPixelMeasurement(
+                hasSystemIsland: false,
+                opaqueWidth: spanWidth,
+                rightEdgeFromCenter: 0
+            )
+        }
         let safeCutout = cutoutWidth.isFinite ? cutoutWidth : 59
         let idleLimit = max(safeCutout, 59) + idleCutoutMargin
         let hasSystemIsland = spanWidth > idleLimit
@@ -483,6 +491,14 @@ public enum MenuBarAgentIslandAnalyzer {
             opaqueWidth: spanWidth,
             rightEdgeFromCenter: rightEdgeFromCenter
         )
+    }
+
+    public static func shouldRunPixelProbe(
+        enhancedEnabled: Bool,
+        menuBarVisible: Bool,
+        hasHardwareCutout: Bool
+    ) -> Bool {
+        enhancedEnabled && menuBarVisible && hasHardwareCutout
     }
 
     public static func yieldBubbleOffsetX(

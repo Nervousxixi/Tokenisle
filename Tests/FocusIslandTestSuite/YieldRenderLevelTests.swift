@@ -49,6 +49,24 @@ extension TokenisleTestRunner {
             }
             let music = P.collapsedLevels(presentationStyle: .floatingPill, slotMode: .rightSecondaryMusic, slotOverride: .automatic, yieldBubbleAboveSystem: true)
             check(music == IslandCollapsedLevels(canvasOffset: below, hitOffset: below), "the A/B switch never touches the Music bubble")
+
+            // Full-Screen Space with hidden menu bar: both canvas and hit panel sit at layer 27
+            // (above MenuBarAgent's layer-25 opaque 1512x45 full-screen top bar) across all styles/slots/overrides.
+            for style in [IslandPresentationStyle.floatingPill, .legacyNotch] {
+                for slot in IslandSlotMode.allCases {
+                    for o in IslandSlotOverride.allCases {
+                        let fs = P.collapsedLevels(
+                            presentationStyle: style,
+                            slotMode: slot,
+                            slotOverride: o,
+                            menuBarVisible: false
+                        )
+                        check(fs == IslandCollapsedLevels(canvasOffset: above, hitOffset: above), "full-screen hidden menu bar \(style.rawValue) / \(slot.rawValue) / \(o.rawValue): layer 27 for canvas and hit")
+                    }
+                }
+            }
+            let restored = P.collapsedLevels(presentationStyle: .floatingPill, slotMode: .centerPrimary, slotOverride: .automatic, menuBarVisible: true)
+            check(restored == IslandCollapsedLevels(canvasOffset: below, hitOffset: above), "when menu bar is visible again, pill centre returns to normal levels (25/27)")
         }
 
         // MARK: Same results as the pre-055 code for every slot that is not the yield bubble

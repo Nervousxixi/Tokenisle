@@ -78,6 +78,7 @@ final class DynamicIslandPanelController: NSObject {
 
     var lastExpandedAt: Date = .distantPast
     private var screenObserver: NSObjectProtocol?
+    private var spaceObserver: NSObjectProtocol?
     private var screenResyncWorkItem: DispatchWorkItem?
     /// Pointer moves arrive far faster than they need handling; one update is queued at a time and
     /// reads the pointer position when it runs.
@@ -103,13 +104,17 @@ final class DynamicIslandPanelController: NSObject {
     /// Levels of the collapsed canvas and hit panel for the current screen type and slot
     /// (`IslandWindowLevelPolicy`, shared with the tests). A classic notch draws above the
     /// system's layer-26 window in every slot, the yield bubble included.
-    var currentCollapsedLevels: IslandCollapsedLevels {
+    func collapsedLevels(menuBarVisible: Bool? = nil) -> IslandCollapsedLevels {
         IslandWindowLevelPolicy.collapsedLevels(
             presentationStyle: islandVM.presentationStyle,
             slotMode: islandVM.slotMode,
             slotOverride: mediaMonitor.slotOverride,
-            yieldBubbleAboveSystem: yieldBubbleAboveSystem
+            yieldBubbleAboveSystem: yieldBubbleAboveSystem,
+            menuBarVisible: menuBarVisible ?? mediaMonitor.menuBarVisible
         )
+    }
+    var currentCollapsedLevels: IslandCollapsedLevels {
+        collapsedLevels()
     }
     var currentCollapsedVisualLevel: NSWindow.Level {
         NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + currentCollapsedLevels.canvasOffset)
@@ -151,6 +156,7 @@ final class DynamicIslandPanelController: NSObject {
             }
         }
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
@@ -356,6 +362,19 @@ final class DynamicIslandPanelController: NSObject {
             }
             .store(in: &cancellables)
 
+        // `@Published` fires in `willSet`, so pass the delivered `visible` value explicitly.
+        mediaMonitor.$menuBarVisible
+            .removeDuplicates()
+            .sink { [weak self] visible in
+                guard let self, !self.islandVM.state.isCard,
+                      self.themeManager.surfaces.showDynamicIsland else { return }
+                let levels = self.collapsedLevels(menuBarVisible: visible)
+                self.panel?.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + levels.canvasOffset)
+                self.panel?.orderFrontRegardless()
+                self.syncCollapsedHitPanel(levelsOverride: levels)
+            }
+            .store(in: &cancellables)
+
         mediaMonitor.$yieldBubbleMeasuredRightEdge
             .removeDuplicates()
             .sink { [weak self] edge in
@@ -381,6 +400,19 @@ final class DynamicIslandPanelController: NSObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.handleScreenParametersChanged()
+            }
+        }
+
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.themeManager.surfaces.showDynamicIsland,
+                      !self.islandVM.state.isCard else { return }
+                self.panel?.orderFrontRegardless()
+                self.syncCollapsedHitPanel()
             }
         }
     }
@@ -643,7 +675,7 @@ final class DynamicIslandPanelController: NSObject {
     /// `IslandWindowLevelPolicy` gives it (the same side of the system's layer 26 as what is
     /// drawn wherever it matters, so nothing is visible but unclickable or the other way round),
     /// and hides it whenever a card is open or the island is off (the canvas then handles clicks).
-    func syncCollapsedHitPanel() {
+    func syncCollapsedHitPanel(levelsOverride: IslandCollapsedLevels? = nil) {
         guard let hitPanel = collapsedHitPanel else { return }
         guard themeManager.surfaces.showDynamicIsland, !islandVM.state.isCard else {
             hitPanel.orderOut(nil)
@@ -654,7 +686,8 @@ final class DynamicIslandPanelController: NSObject {
             hitPanel.orderOut(nil)
             return
         }
-        let targetLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + currentCollapsedLevels.hitOffset)
+        let levels = levelsOverride ?? currentCollapsedLevels
+        let targetLevel = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + levels.hitOffset)
         if hitPanel.level != targetLevel {
             hitPanel.level = targetLevel
         }

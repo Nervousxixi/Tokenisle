@@ -188,6 +188,24 @@ extension TokenisleTestRunner {
             check(round?.enhancedLiveActivityDetection == true, "enhancedLiveActivityDetection survives save and load")
             let legacy = try? JSONDecoder().decode(SurfaceSettings.self, from: Data(#"{"showDynamicIsland":true}"#.utf8))
             check(legacy?.enhancedLiveActivityDetection == false, "legacy settings default enhancedLiveActivityDetection to false")
+
+            // 7. Full-Screen black bar rejection & menuBarVisible gating
+            let fullBlackRow = [UInt8](repeating: 255, count: 360)
+            let fullBlack = MenuBarAgentIslandAnalyzer.analyzeAlphaRow(fullBlackRow, cutoutWidth: 59)
+            check(!fullBlack.hasSystemIsland && fullBlack.opaqueWidth == 360, "full-width 360px opaque bar is rejected as non-pill")
+
+            var nearFullRow = [UInt8](repeating: 0, count: 360)
+            for i in 1...358 { nearFullRow[i] = 255 }
+            let nearFull = MenuBarAgentIslandAnalyzer.analyzeAlphaRow(nearFullRow, cutoutWidth: 59)
+            check(!nearFull.hasSystemIsland && nearFull.opaqueWidth == 358, "358px opaque bar is rejected as non-pill")
+
+            var wideLiveRow = [UInt8](repeating: 0, count: 360)
+            for i in 40...319 { wideLiveRow[i] = 255 }
+            let wideLive = MenuBarAgentIslandAnalyzer.analyzeAlphaRow(wideLiveRow, cutoutWidth: 59)
+            check(wideLive.hasSystemIsland && wideLive.opaqueWidth == 280, "wide 280px Live Activity is still detected")
+
+            check(!MenuBarAgentIslandAnalyzer.shouldRunPixelProbe(enhancedEnabled: true, menuBarVisible: false, hasHardwareCutout: true), "pixel probe is suppressed when menu bar is hidden (Full-Screen)")
+            check(MenuBarAgentIslandAnalyzer.shouldRunPixelProbe(enhancedEnabled: true, menuBarVisible: true, hasHardwareCutout: true), "pixel probe runs when enhanced mode, menu bar, and cutout are active")
         }
     }
 }

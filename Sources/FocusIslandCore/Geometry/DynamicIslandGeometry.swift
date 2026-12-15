@@ -698,6 +698,10 @@ public enum IslandWindowLevelPolicy {
 
     /// - Classic notch (`.legacyNotch`): always above the system layer, the yield bubble included.
     ///   The centre shape has always used layer 27 there; the yield bubble used layer 25 in 054.
+    /// - Full-Screen Space with hidden menu bar (`!menuBarVisible`): macOS hides system islands and
+    ///   raises `MenuBarAgent`'s opaque black `1512×45` top bar to layer 25 (`belowSystemOffset`),
+    ///   so the collapsed canvas and hit panel must sit at layer 27 (`aboveSystemOffset`) until the
+    ///   menu bar slides back in.
     /// - Pill cutout / no cutout (`.floatingPill`):
     ///   - yield bubble: under the system layer (it sits beside a system notch activity, like the
     ///     Music bubble), unless `yieldBubbleAboveSystem`;
@@ -708,9 +712,13 @@ public enum IslandWindowLevelPolicy {
         presentationStyle: IslandPresentationStyle,
         slotMode: IslandSlotMode,
         slotOverride: IslandSlotOverride,
-        yieldBubbleAboveSystem: Bool = false
+        yieldBubbleAboveSystem: Bool = false,
+        menuBarVisible: Bool = true
     ) -> IslandCollapsedLevels {
         if presentationStyle == .legacyNotch {
+            return IslandCollapsedLevels(canvasOffset: aboveSystemOffset, hitOffset: aboveSystemOffset)
+        }
+        if !menuBarVisible {
             return IslandCollapsedLevels(canvasOffset: aboveSystemOffset, hitOffset: aboveSystemOffset)
         }
         if slotMode.isNotchYieldBubble {

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-15
+### Fixed
+- **Full-Screen Space visibility on pill-cutout displays.** When macOS hides the menu bar in a Full-Screen Space, `MenuBarAgent` raises an opaque black `1512×45` top bar to layer 25. `IslandWindowLevelPolicy.collapsedLevels(..., menuBarVisible:)` now elevates both the collapsed canvas and hit panel to layer 27 while `!menuBarVisible` (dropping back to normal levels when the menu bar slides down), `SystemMediaMonitor.menuBarVisible` is published and tracked across fixed slot overrides as well, and `DynamicIslandPanelController` re-orders on `$menuBarVisible` and `NSWorkspace.activeSpaceDidChangeNotification`.
+- **Enhanced Live Activity pixel probe full-screen gating.** `SystemMediaMonitor` now gates pixel-alpha probing on `menuBarVisible` (`MenuBarAgentIslandAnalyzer.shouldRunPixelProbe`), clears any active pixel yield when entering Full-Screen, rejects full-width opaque strips (`spanWidth >= alphas.count - 4`) in `MenuBarAgentIslandAnalyzer.analyzeAlphaRow`, and restricts `MenuBarAgentPixelMonitor` strictly to `MenuBarAgent`'s layer-26 window.
+
 ## [1.2.0] - 2026-12-14
 ### Added
 - **Compact hours display on the collapsed island.** Sessions of 60 minutes or more now show `XhYYm` (e.g. `2h20m`, dropping the trailing `m` at `>= 10h`) inside the collapsed pill and notch ears so long timers never truncate; expanded cards and the dial continue to show exact `MM:SS`.
