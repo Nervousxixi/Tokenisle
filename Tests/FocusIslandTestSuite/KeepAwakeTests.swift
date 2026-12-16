@@ -42,6 +42,15 @@ extension TokenisleTestRunner {
         check(!KeepAwakePolicy.shouldHold(manual: false, autoDuringFocus: true, focusRunning: false), "keep-awake: auto lets go when focus is not running")
         check(!KeepAwakePolicy.shouldHold(manual: false, autoDuringFocus: false, focusRunning: true), "keep-awake: setting off, running focus does not hold")
         check(KeepAwakePolicy.shouldHold(manual: true, autoDuringFocus: true, focusRunning: false), "keep-awake: manual holds after focus ends")
+        check(KeepAwakePolicy.shouldHold(manual: false, autoDuringFocus: false, focusRunning: false, standbyActive: true), "keep-awake: standby active holds display awake")
+        do {
+            let fake = FakeDisplaySleepAsserter()
+            let c = KeepAwakeController(asserter: fake)
+            c.setStandbyActive(true)
+            check(c.isHolding && fake.created == 1 && fake.live.count == 1, "keep-awake: setStandbyActive(true) acquires assertion")
+            c.setStandbyActive(false)
+            check(!c.isHolding && fake.released.count == 1 && fake.live.isEmpty, "keep-awake: setStandbyActive(false) releases assertion")
+        }
 
         // Manual on / off, no duplicates
         do {

@@ -15,6 +15,8 @@ final class MenuBarController: NSObject {
     private let onOpenSettings: () -> Void
     private let onConnectPlatform: (AIPlatform) -> Void
     private let onOpenHistory: () -> Void
+    private let onToggleFullScreenFocus: () -> Void
+    private let onOpenUpdate: (UpdateInfo) -> Void
 
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
@@ -28,7 +30,9 @@ final class MenuBarController: NSObject {
         updateChecker: UpdateChecker,
         onOpenSettings: @escaping () -> Void,
         onConnectPlatform: @escaping (AIPlatform) -> Void,
-        onOpenHistory: @escaping () -> Void = {}
+        onOpenHistory: @escaping () -> Void = {},
+        onToggleFullScreenFocus: @escaping () -> Void = {},
+        onOpenUpdate: @escaping (UpdateInfo) -> Void = { _ in }
     ) {
         self.timerStore = timerStore
         self.themeManager = themeManager
@@ -38,6 +42,8 @@ final class MenuBarController: NSObject {
         self.onOpenSettings = onOpenSettings
         self.onConnectPlatform = onConnectPlatform
         self.onOpenHistory = onOpenHistory
+        self.onToggleFullScreenFocus = onToggleFullScreenFocus
+        self.onOpenUpdate = onOpenUpdate
         super.init()
         setupBindings()
         updateVisibility()
@@ -260,6 +266,10 @@ final class MenuBarController: NSObject {
         }
         menu.addItem(withTitle: t("打开主面板", "Open Dashboard"), action: #selector(menuOpenPopover), keyEquivalent: "")
             .target = self
+        if surfaces.showTimerModule {
+            menu.addItem(withTitle: t("全屏沉浸专注模式", "Full-Screen Focus Mode"), action: #selector(menuOpenFullScreenFocus), keyEquivalent: "")
+                .target = self
+        }
         if surfaces.menuBarShowsUsageRefresh {
             menu.addItem(withTitle: t("刷新全部 AI 配额", "Refresh AI Usage"), action: #selector(menuRefreshAll), keyEquivalent: "r")
                 .target = self
@@ -294,7 +304,7 @@ final class MenuBarController: NSObject {
 
     @objc private func menuOpenUpdatePage() {
         guard let update = updateChecker.available else { return }
-        NSWorkspace.shared.open(update.url)
+        onOpenUpdate(update)
     }
 
     @objc private func menuCheckForUpdates() {
@@ -305,12 +315,7 @@ final class MenuBarController: NSObject {
             let alert = NSAlert()
             switch result {
             case .updateAvailable(let info):
-                alert.messageText = t("有新版本 v\(info.version)", "Update available: v\(info.version)")
-                alert.informativeText = t("当前版本 v\(updateChecker.currentVersion)。", "You have v\(updateChecker.currentVersion).")
-                alert.addButton(withTitle: t("打开发布页", "Open Release Page"))
-                alert.addButton(withTitle: t("以后再说", "Not Now"))
-                NSApp.activate(ignoringOtherApps: true)
-                if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(info.url) }
+                onOpenUpdate(info)
                 return
             case .upToDate:
                 alert.messageText = t("已是最新版本。", "You’re up to date.")
@@ -326,6 +331,10 @@ final class MenuBarController: NSObject {
 
     @objc private func menuOpenPopover() {
         togglePopover(nil)
+    }
+
+    @objc private func menuOpenFullScreenFocus() {
+        onToggleFullScreenFocus()
     }
 
     @objc private func menuRefreshAll() {
@@ -381,6 +390,10 @@ final class MenuBarController: NSObject {
             onOpenHistory: { [weak self] in
                 self?.popover?.performClose(nil)
                 self?.onOpenHistory()
+            },
+            onOpenFullScreenFocus: { [weak self] in
+                self?.popover?.performClose(nil)
+                self?.onToggleFullScreenFocus()
             }
         )
         pop.contentViewController = NSHostingController(rootView: rootView)

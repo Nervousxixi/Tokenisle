@@ -39,9 +39,14 @@ public enum KeepAwakePolicy {
         isRunning && mode == .pomodoro && phase == .focus
     }
 
-    /// The coffee cup (manual) always wins; the setting adds "while focus is running".
-    public static func shouldHold(manual: Bool, autoDuringFocus: Bool, focusRunning: Bool) -> Bool {
-        manual || (autoDuringFocus && focusRunning)
+    /// The coffee cup (manual) and full-screen standby always win; the setting adds "while focus is running".
+    public static func shouldHold(
+        manual: Bool,
+        autoDuringFocus: Bool,
+        focusRunning: Bool,
+        standbyActive: Bool = false
+    ) -> Bool {
+        manual || standbyActive || (autoDuringFocus && focusRunning)
     }
 
     /// Which side of the collapsed island the small cup sits on. The right-hand bubble has a
@@ -77,6 +82,7 @@ public final class KeepAwakeController: ObservableObject {
     private var assertionID: UInt32?
     private var autoDuringFocus = false
     private var focusRunning = false
+    private var standbyActive = false
     private var isShutDown = false
 
     public init(asserter: DisplaySleepAsserting = IOKitDisplaySleepAsserter()) {
@@ -104,6 +110,13 @@ public final class KeepAwakeController: ObservableObject {
         reconcile()
     }
 
+    public func setStandbyActive(_ active: Bool) {
+        guard !isShutDown else { return }
+        guard standbyActive != active else { return }
+        standbyActive = active
+        reconcile()
+    }
+
     /// App is quitting: let go whatever is held, and ignore anything that arrives later.
     public func shutdown() {
         isShutDown = true
@@ -112,7 +125,12 @@ public final class KeepAwakeController: ObservableObject {
     }
 
     private func reconcile() {
-        let want = KeepAwakePolicy.shouldHold(manual: isManuallyOn, autoDuringFocus: autoDuringFocus, focusRunning: focusRunning)
+        let want = KeepAwakePolicy.shouldHold(
+            manual: isManuallyOn,
+            autoDuringFocus: autoDuringFocus,
+            focusRunning: focusRunning,
+            standbyActive: standbyActive
+        )
         if want {
             if assertionID == nil {
                 assertionID = asserter.createAssertion(reason: Self.assertionReason)

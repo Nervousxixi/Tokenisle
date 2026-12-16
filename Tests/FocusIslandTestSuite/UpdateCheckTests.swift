@@ -117,5 +117,118 @@ extension TokenisleTestRunner {
             let fake = UpdateChecker(defaults: suite(), environment: ["TOKENISLE_UPDATE_FAKE_VERSION": "1.0.0"], bundleVersion: "1.2.0", now: { t0 }, fetch: { _, _ in latest })
             check(await fake.checkNow() == .updateAvailable(UpdateInfo(version: "1.2.0", url: URL(string: "https://github.com/Nervousxixi/Tokenisle/releases/tag/v1.2.0")!)), "update: fake version shows the update state")
         }
+
+        // Asset parsing, SHA-256 digest validation, and in-app updater safety checks
+        let releaseWithAssets = Data(#"""
+        {
+          "tag_name": "v1.3.0",
+          "html_url": "https://github.com/Nervousxixi/Tokenisle/releases/tag/v1.3.0",
+          "body": "Notes here",
+          "assets": [
+            {
+              "name": "Tokenisle-macOS.zip",
+              "size": 4500000,
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "browser_download_url": "https://github.com/Nervousxixi/Tokenisle/releases/download/v1.3.0/Tokenisle-macOS.zip"
+            },
+            {
+              "name": "Tokenisle-1.3.0-macOS.zip",
+              "size": 4500123,
+              "digest": "sha256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+              "browser_download_url": "https://github.com/Nervousxixi/Tokenisle/releases/download/v1.3.0/Tokenisle-1.3.0-macOS.zip"
+            }
+          ]
+        }
+        """#.utf8)
+        let parsedAssets = UpdateCheckPolicy.parseRelease(releaseWithAssets)
+        check(parsedAssets?.downloadURL?.lastPathComponent == "Tokenisle-1.3.0-macOS.zip", "updater: prefers versioned macOS zip asset")
+        check(parsedAssets?.expectedSHA256 == String(repeating: "b", count: 64), "updater: parses and lowercases sha256 digest")
+        check(parsedAssets?.assetSize == 4500123, "updater: parses asset size")
+        check(parsedAssets?.releaseNotes == "Notes here", "updater: parses release notes")
+
+        // Untrusted download URLs are rejected
+        check(UpdateCheckPolicy.isTrustedDownloadURL(URL(string: "https://github.com/Nervousxixi/Tokenisle/releases/download/v1.3.0/Tokenisle-1.3.0-macOS.zip")!), "updater: trusts official GitHub release zip")
+        check(!UpdateCheckPolicy.isTrustedDownloadURL(URL(string: "https://evil.example/Tokenisle-1.3.0-macOS.zip")!), "updater: rejects non-GitHub download host")
+        check(!UpdateCheckPolicy.isTrustedDownloadURL(URL(string: "http://github.com/Nervousxixi/Tokenisle/releases/download/v1.3.0/Tokenisle-1.3.0-macOS.zip")!), "updater: rejects http download URL")
+        check(!UpdateCheckPolicy.isTrustedDownloadURL(URL(string: "https://github.com/someone/else/releases/download/v1.3.0/Tokenisle.zip")!), "updater: rejects other repo download URL")
+
+        // Fallback SHA-256 extraction from release body
+        let bodySHA = UpdateCheckPolicy.extractSHA256(fromBody: "Checksum:\n`2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824`")
+        check(bodySHA == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "updater: extracts fallback SHA-256 from release body")
+
+        // AppUpdater.sha256Hex on known vector ("hello")
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("TokenisleUpdaterTests-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let helloFile = tempDir.appendingPathComponent("hello.txt")
+        try? Data("hello".utf8).write(to: helloFile)
+        check((try? AppUpdater.sha256Hex(of: helloFile)) == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "updater: sha256Hex matches known vector")
+
+        // AppUpdater.canReplaceInPlace safety guards
+        if case .failure(.notRunningFromAppBundle) = AppUpdater.canReplaceInPlace(bundleURL: URL(fileURLWithPath: "/Applications/NotAnApp")) {
+            check(true, "updater: rejects non-.app bundle")
+        } else {
+            check(false, "updater: rejects non-.app bundle")
+        }
+        if case .failure(.appTranslocated) = AppUpdater.canReplaceInPlace(bundleURL: URL(fileURLWithPath: "/private/var/folders/xx/AppTranslocation/ABC/d/Tokenisle.app")) {
+            check(true, "updater: rejects AppTranslocation path")
+        } else {
+            check(false, "updater: rejects AppTranslocation path")
+        }
+        if case .failure(.targetDirectoryNotWritable("/Applications")) = AppUpdater.canReplaceInPlace(bundleURL: URL(fileURLWithPath: "/Applications/Tokenisle.app"), isWritable: { _ in false }) {
+            check(true, "updater: rejects read-only target directory")
+        } else {
+            check(false, "updater: rejects read-only target directory")
+        }
+        if case .success = AppUpdater.canReplaceInPlace(bundleURL: URL(fileURLWithPath: "/Applications/Tokenisle.app"), isWritable: { _ in true }) {
+            check(true, "updater: accepts writable .app bundle")
+        } else {
+            check(false, "updater: accepts writable .app bundle")
+        }
+
+        // AppUpdater.validateExtractedApp checks
+        func makeMockApp(name: String, bundleID: String, version: String, withExecutable: Bool) -> URL {
+            let app = tempDir.appendingPathComponent(name)
+            let contents = app.appendingPathComponent("Contents")
+            let macOS = contents.appendingPathComponent("MacOS")
+            try? FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+            let plist: [String: Any] = [
+                "CFBundleIdentifier": bundleID,
+                "CFBundleShortVersionString": version
+            ]
+            let plistData = try! PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try? plistData.write(to: contents.appendingPathComponent("Info.plist"))
+            if withExecutable {
+                let exec = macOS.appendingPathComponent("Tokenisle")
+                try? Data("#!/bin/sh\n".utf8).write(to: exec)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exec.path)
+            }
+            return app
+        }
+
+        let validMock = makeMockApp(name: "Valid.app", bundleID: AppUpdater.expectedBundleIdentifier, version: "1.3.0", withExecutable: true)
+        check(AppUpdater.validateExtractedApp(at: validMock, currentVersion: "1.2.2") == .success("1.3.0"), "updater: validates valid newer .app bundle")
+
+        let wrongIDMock = makeMockApp(name: "WrongID.app", bundleID: "com.evil.Fake", version: "1.3.0", withExecutable: true)
+        if case .failure(.invalidAppBundle) = AppUpdater.validateExtractedApp(at: wrongIDMock, currentVersion: "1.2.2") {
+            check(true, "updater: rejects wrong bundle ID")
+        } else {
+            check(false, "updater: rejects wrong bundle ID")
+        }
+
+        let olderMock = makeMockApp(name: "Older.app", bundleID: AppUpdater.expectedBundleIdentifier, version: "1.2.2", withExecutable: true)
+        if case .failure(.invalidAppBundle) = AppUpdater.validateExtractedApp(at: olderMock, currentVersion: "1.2.2") {
+            check(true, "updater: rejects non-newer version")
+        } else {
+            check(false, "updater: rejects non-newer version")
+        }
+
+        let noExecMock = makeMockApp(name: "NoExec.app", bundleID: AppUpdater.expectedBundleIdentifier, version: "1.3.0", withExecutable: false)
+        if case .failure(.invalidAppBundle) = AppUpdater.validateExtractedApp(at: noExecMock, currentVersion: "1.2.2") {
+            check(true, "updater: rejects missing executable")
+        } else {
+            check(false, "updater: rejects missing executable")
+        }
     }
 }

@@ -426,9 +426,24 @@ public enum MenuBarAgentIslandAnalyzer {
     public static let stripWidth: CGFloat = 360
     public static let stripHeight: CGFloat = 44
     public static let sampleRowY: Int = 23
+    public static let sampleRowYs: [Int] = [16, 23, 30]
     public static let alphaThreshold: UInt8 = 24
     public static let idleCutoutMargin: CGFloat = 18
     public static let maxYieldBubbleOffsetX: CGFloat = 195
+
+    public static func mergeAlphaRows(_ rows: [[UInt8]]) -> [UInt8] {
+        guard let first = rows.first, !first.isEmpty else { return [] }
+        var merged = first
+        for row in rows.dropFirst() {
+            let count = min(merged.count, row.count)
+            for i in 0..<count {
+                if row[i] > merged[i] {
+                    merged[i] = row[i]
+                }
+            }
+        }
+        return merged
+    }
 
     public static func analyzeAlphaRow(_ alphas: [UInt8], cutoutWidth: CGFloat) -> SystemIslandPixelMeasurement {
         guard !alphas.isEmpty else {
@@ -502,8 +517,8 @@ public enum MenuBarAgentIslandAnalyzer {
     }
 
     public static func pixelProbeInterval(isYielding: Bool, pollInterval: TimeInterval) -> TimeInterval {
-        if isYielding { return 0.5 }
-        return pollInterval > 1.2 ? max(pollInterval, 4.0) : 2.5
+        if isYielding { return 0.4 }
+        return pollInterval > 1.2 ? max(pollInterval, 1.5) : 0.8
     }
 
     public static func yieldBubbleOffsetX(

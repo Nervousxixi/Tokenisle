@@ -4,6 +4,7 @@ import Combine
 public enum HotkeyAction: String, CaseIterable, Sendable {
     case toggleTimer
     case toggleIsland
+    case toggleStandby
 }
 
 /// Which shortcut button in Settings is recording. A recording button swallows every key press in
@@ -82,19 +83,22 @@ public struct HotkeyConfigSignature: Equatable, Sendable {
     public let islandEnabled: Bool
     public let toggleTimer: HotkeyBinding
     public let toggleIsland: HotkeyBinding
+    public let toggleStandby: HotkeyBinding
 
     public init(
         enabled: Bool,
         timerModuleEnabled: Bool = true,
         islandEnabled: Bool = true,
         toggleTimer: HotkeyBinding,
-        toggleIsland: HotkeyBinding
+        toggleIsland: HotkeyBinding,
+        toggleStandby: HotkeyBinding = .defaultToggleStandby
     ) {
         self.enabled = enabled
         self.timerModuleEnabled = timerModuleEnabled
         self.islandEnabled = islandEnabled
         self.toggleTimer = toggleTimer
         self.toggleIsland = toggleIsland
+        self.toggleStandby = toggleStandby
     }
 }
 
@@ -115,6 +119,7 @@ public struct HotkeyBinding: Codable, Equatable, Sendable {
 
     public static let defaultToggleTimer = HotkeyBinding(keyCode: 35, modifiers: controlBit | optionBit)
     public static let defaultToggleIsland = HotkeyBinding(keyCode: 37, modifiers: controlBit | optionBit)
+    public static let defaultToggleStandby = HotkeyBinding(keyCode: 3, modifiers: controlBit | optionBit)
 
     /// A bare key or Shift + key would hijack ordinary typing in every app.
     public var isUsable: Bool {
@@ -143,7 +148,8 @@ public struct HotkeyBinding: Codable, Equatable, Sendable {
         timerModuleEnabled: Bool = true,
         islandEnabled: Bool = true,
         toggleTimer: HotkeyBinding,
-        toggleIsland: HotkeyBinding
+        toggleIsland: HotkeyBinding,
+        toggleStandby: HotkeyBinding? = nil
     ) -> (register: [(HotkeyAction, HotkeyBinding)], duplicates: Set<HotkeyAction>) {
         guard enabled else { return ([], []) }
         var register: [(HotkeyAction, HotkeyBinding)] = []
@@ -152,10 +158,17 @@ public struct HotkeyBinding: Codable, Equatable, Sendable {
             register.append((.toggleTimer, toggleTimer))
         }
         if islandEnabled {
-            if timerModuleEnabled && toggleTimer == toggleIsland {
+            if register.contains(where: { $0.1 == toggleIsland }) {
                 duplicates.insert(.toggleIsland)
             } else {
                 register.append((.toggleIsland, toggleIsland))
+            }
+        }
+        if timerModuleEnabled, let standby = toggleStandby {
+            if register.contains(where: { $0.1 == standby }) {
+                duplicates.insert(.toggleStandby)
+            } else {
+                register.append((.toggleStandby, standby))
             }
         }
         return (register, duplicates)

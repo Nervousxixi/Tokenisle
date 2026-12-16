@@ -539,6 +539,10 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
     /// Opt-in: scans only MenuBarAgent's top-center alpha strip via ScreenCaptureKit to detect
     /// iPhone Live Activities (calls, deliveries, timers) that publish no audio/camera signals.
     public var enhancedLiveActivityDetection: Bool = false
+    /// Full-Screen Focus / Standby Mode style, usage strip visibility, and multi-screen dimming.
+    public var standbyStyle: FocusStandbyStyle = .minimalDigits
+    public var standbyShowUsage: Bool = true
+    public var standbyDimOtherScreens: Bool = false
     public var showFloatingHUD: Bool
     public var floatingHUDInvisibleEdge: Bool
     public var usageRefreshIntervalSeconds: Int
@@ -553,6 +557,7 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
     public var autoCheckForUpdates: Bool = true
     public var hotkeyToggleTimer: HotkeyBinding = .defaultToggleTimer
     public var hotkeyToggleIsland: HotkeyBinding = .defaultToggleIsland
+    public var hotkeyToggleStandby: HotkeyBinding = .defaultToggleStandby
     /// The order the user dragged the platforms into; empty or incomplete means the default.
     public var platformOrder: [AIPlatform] = []
 
@@ -797,6 +802,9 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
         islandExpandOnHover = c.lenient(Bool.self, forKey: .islandExpandOnHover) ?? false
         islandExpandDirectlyToFull = c.lenient(Bool.self, forKey: .islandExpandDirectlyToFull) ?? false
         enhancedLiveActivityDetection = c.lenient(Bool.self, forKey: .enhancedLiveActivityDetection) ?? false
+        standbyStyle = c.lenient(FocusStandbyStyle.self, forKey: .standbyStyle) ?? .minimalDigits
+        standbyShowUsage = c.lenient(Bool.self, forKey: .standbyShowUsage) ?? true
+        standbyDimOtherScreens = c.lenient(Bool.self, forKey: .standbyDimOtherScreens) ?? false
         showFloatingHUD = c.lenient(Bool.self, forKey: .showFloatingHUD) ?? true
         floatingHUDInvisibleEdge = c.lenient(Bool.self, forKey: .floatingHUDInvisibleEdge) ?? false
         usageRefreshIntervalSeconds = c.lenient(Int.self, forKey: .usageRefreshIntervalSeconds) ?? 180
@@ -810,6 +818,7 @@ public struct SurfaceSettings: Codable, Equatable, Sendable {
         autoCheckForUpdates = c.lenient(Bool.self, forKey: .autoCheckForUpdates) ?? true
         hotkeyToggleTimer = c.lenient(HotkeyBinding.self, forKey: .hotkeyToggleTimer) ?? .defaultToggleTimer
         hotkeyToggleIsland = c.lenient(HotkeyBinding.self, forKey: .hotkeyToggleIsland) ?? .defaultToggleIsland
+        hotkeyToggleStandby = c.lenient(HotkeyBinding.self, forKey: .hotkeyToggleStandby) ?? .defaultToggleStandby
         platformOrder = c.lenient(LossyArray<AIPlatform>.self, forKey: .platformOrder)?.elements ?? []
         hardwareStyleOverride = c.lenient(HardwareStyleOverride.self, forKey: .hardwareStyleOverride) ?? .automatic
         islandSlotOverride = c.lenient(IslandSlotOverride.self, forKey: .islandSlotOverride) ?? .automatic

@@ -61,6 +61,9 @@ extension DynamicIslandPanelController {
         }
         add(t("打开完整面板", "Open Full Dashboard"), "rectangle.expand.vertical") { [weak self] in self?.expand() }
         if themeManager.surfaces.showTimerModule {
+            add(t("全屏沉浸专注模式", "Full-Screen Focus Mode"), "arrow.up.left.and.arrow.down.right") { [weak self] in
+                self?.onToggleFullScreenFocus()
+            }
             add(t("学习历史记录…", "Study History…"), "chart.bar.xaxis") { [weak self] in self?.onOpenHistory() }
         }
         menu.addItem(.separator())

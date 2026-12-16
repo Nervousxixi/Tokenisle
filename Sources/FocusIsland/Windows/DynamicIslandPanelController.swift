@@ -36,6 +36,7 @@ final class DynamicIslandPanelController: NSObject {
     let onOpenSettings: () -> Void
     let onConnectPlatform: (AIPlatform) -> Void
     let onOpenHistory: () -> Void
+    let onToggleFullScreenFocus: () -> Void
 
     let islandVM = DynamicIslandViewModel()
     var panel: NonActivatingPanel?
@@ -131,7 +132,8 @@ final class DynamicIslandPanelController: NSObject {
         keepAwake: KeepAwakeController,
         onOpenSettings: @escaping () -> Void,
         onConnectPlatform: @escaping (AIPlatform) -> Void,
-        onOpenHistory: @escaping () -> Void = {}
+        onOpenHistory: @escaping () -> Void = {},
+        onToggleFullScreenFocus: @escaping () -> Void = {}
     ) {
         self.timerStore = timerStore
         self.themeManager = themeManager
@@ -141,6 +143,7 @@ final class DynamicIslandPanelController: NSObject {
         self.onOpenSettings = onOpenSettings
         self.onConnectPlatform = onConnectPlatform
         self.onOpenHistory = onOpenHistory
+        self.onToggleFullScreenFocus = onToggleFullScreenFocus
         super.init()
 
         setupFixedCanvasPanel()
@@ -227,6 +230,9 @@ final class DynamicIslandPanelController: NSObject {
             onOpenHistory: { [weak self] in
                 self?.collapse()
                 self?.onOpenHistory()
+            },
+            onOpenFullScreenFocus: { [weak self] in
+                self?.onToggleFullScreenFocus()
             }
         )
         let host = FirstMouseHostingView(rootView: content)

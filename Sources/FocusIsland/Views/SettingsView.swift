@@ -149,9 +149,11 @@ struct SettingsView: View, SettingsPageSupport {
     let tokenLedgerStore: TokenLedgerStore
     let powerMonitor: PowerMonitor
     let hotkeyStatus: HotkeyRegistrationStatus
+    let updateChecker: UpdateChecker
     @ObservedObject var nav: SettingsNavigationModel
     var onConnectPlatform: (AIPlatform) -> Void
     var onShowGuide: () -> Void = {}
+    var onOpenUpdate: (UpdateInfo) -> Void = { _ in }
 
     /// Real state rather than `.constant(.all)`, which handed SwiftUI a new binding on every redraw.
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -271,7 +273,9 @@ struct SettingsView: View, SettingsPageSupport {
                 themeManager: themeManager,
                 powerMonitor: powerMonitor,
                 hotkeyStatus: hotkeyStatus,
-                onShowGuide: onShowGuide
+                updateChecker: updateChecker,
+                onShowGuide: onShowGuide,
+                onOpenUpdate: onOpenUpdate
             )
         case .island:
             IslandSettingsPage(timerStore: timerStore, themeManager: themeManager)

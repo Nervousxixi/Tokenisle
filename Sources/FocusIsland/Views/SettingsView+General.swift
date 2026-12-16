@@ -18,7 +18,9 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
     @ObservedObject var themeManager: ThemeManager
     @ObservedObject var powerMonitor: PowerMonitor
     @ObservedObject var hotkeyStatus: HotkeyRegistrationStatus
+    @ObservedObject var updateChecker: UpdateChecker
     var onShowGuide: () -> Void
+    var onOpenUpdate: (UpdateInfo) -> Void
 
     @State private var launchAtLogin: Bool
     @State private var launchAtLoginIssue: SettingsView.LaunchAtLoginIssue?
@@ -26,17 +28,23 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
     @State private var isSyncingLaunchAtLogin = false
     /// Which shortcut button is recording; at most one, none while global shortcuts are off.
     @State private var hotkeyRecorder = HotkeyRecorderState()
+    @State private var isCheckingUpdates = false
+    @State private var updateStatusNote: String?
 
     init(
         themeManager: ThemeManager,
         powerMonitor: PowerMonitor,
         hotkeyStatus: HotkeyRegistrationStatus,
-        onShowGuide: @escaping () -> Void
+        updateChecker: UpdateChecker,
+        onShowGuide: @escaping () -> Void,
+        onOpenUpdate: @escaping (UpdateInfo) -> Void = { _ in }
     ) {
         self.themeManager = themeManager
         self.powerMonitor = powerMonitor
         self.hotkeyStatus = hotkeyStatus
+        self.updateChecker = updateChecker
         self.onShowGuide = onShowGuide
+        self.onOpenUpdate = onOpenUpdate
         _launchAtLogin = State(initialValue: LaunchAtLoginCache.isEnabled)
         _launchAtLoginIssue = State(initialValue: LaunchAtLoginCache.issue)
     }
@@ -351,6 +359,18 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
                 .disabled(!themeManager.surfaces.enableGlobalHotkeys || !themeManager.surfaces.showDynamicIsland)
                 hotkeyProblemLine(.toggleIsland)
                 HStack {
+                    Text(t("全屏专注模式", "Full-Screen Focus"))
+                    Spacer()
+                    HotkeyRecorderButton(
+                        action: .toggleStandby,
+                        binding: $themeManager.surfaces.hotkeyToggleStandby,
+                        recorder: $hotkeyRecorder,
+                        isEnglish: en
+                    )
+                }
+                .disabled(!themeManager.surfaces.enableGlobalHotkeys || !themeManager.surfaces.showTimerModule)
+                hotkeyProblemLine(.toggleStandby)
+                HStack {
                     Text(t("点按钮后按下新的组合键，Esc 取消。", "Click a button, then press a new shortcut. Press Esc to cancel."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -358,6 +378,7 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
                     Button(t("恢复默认", "Reset Defaults")) {
                         themeManager.surfaces.hotkeyToggleTimer = .defaultToggleTimer
                         themeManager.surfaces.hotkeyToggleIsland = .defaultToggleIsland
+                        themeManager.surfaces.hotkeyToggleStandby = .defaultToggleStandby
                     }
                     .controlSize(.small)
                 }
@@ -391,6 +412,45 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
                 Text(t("启动时检查，之后最多每天一次，只向 GitHub 询问最新版本，不发送任何个人信息。", "Asks GitHub for a newer version at launch and at most once a day. Nothing about you is sent."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t("软件更新（当前 v\(updateChecker.currentVersion)）", "Software Update (v\(updateChecker.currentVersion))"))
+                        if let note = updateStatusNote {
+                            Text(note)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if let available = updateChecker.available {
+                        Button(t("立即更新至 v\(available.version)…", "Update to v\(available.version)…")) {
+                            onOpenUpdate(available)
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button(isCheckingUpdates ? t("检查中…", "Checking…") : t("检查更新…", "Check for Updates…")) {
+                            guard !isCheckingUpdates else { return }
+                            isCheckingUpdates = true
+                            updateStatusNote = nil
+                            Task { @MainActor in
+                                let result = await updateChecker.checkNow()
+                                isCheckingUpdates = false
+                                switch result {
+                                case .updateAvailable(let info):
+                                    updateStatusNote = nil
+                                    onOpenUpdate(info)
+                                case .upToDate:
+                                    updateStatusNote = t("已是最新版本。", "You’re up to date.")
+                                case .failed:
+                                    updateStatusNote = t("暂时无法检查更新，请稍后再试。", "Couldn’t check for updates.")
+                                }
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(isCheckingUpdates)
+                    }
+                }
                 HStack {
                     Text(t("新手引导", "Welcome Guide"))
                     Spacer()

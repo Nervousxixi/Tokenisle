@@ -207,9 +207,19 @@ extension TokenisleTestRunner {
             check(!MenuBarAgentIslandAnalyzer.shouldRunPixelProbe(enhancedEnabled: true, menuBarVisible: false, hasHardwareCutout: true), "pixel probe is suppressed when menu bar is hidden (Full-Screen)")
             check(MenuBarAgentIslandAnalyzer.shouldRunPixelProbe(enhancedEnabled: true, menuBarVisible: true, hasHardwareCutout: true), "pixel probe runs when enhanced mode, menu bar, and cutout are active")
 
-            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: true, pollInterval: 1.0) == 0.5, "active yield pixel probe polls at 0.5s")
-            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: false, pollInterval: 1.0) == 2.5, "idle pixel probe throttles to 2.5s")
-            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: false, pollInterval: 2.0) == 4.0, "eco idle pixel probe throttles to 4.0s")
+            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: true, pollInterval: 1.0) == 0.4, "active yield pixel probe polls at 0.4s")
+            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: false, pollInterval: 1.0) == 0.8, "idle pixel probe polls at 0.8s on AC")
+            check(MenuBarAgentIslandAnalyzer.pixelProbeInterval(isYielding: false, pollInterval: 2.0) == 2.0, "eco idle pixel probe throttles to max(pollInterval, 1.5)")
+
+            // Multi-row alpha merge catches pills slightly above/below y=23
+            var rowA = [UInt8](repeating: 0, count: 360)
+            let rowB = [UInt8](repeating: 0, count: 360)
+            var rowC = [UInt8](repeating: 0, count: 360)
+            for i in 110...180 { rowA[i] = 255 }
+            for i in 181...242 { rowC[i] = 255 }
+            let merged = MenuBarAgentIslandAnalyzer.mergeAlphaRows([rowA, rowB, rowC])
+            let mergedMeasure = MenuBarAgentIslandAnalyzer.analyzeAlphaRow(merged, cutoutWidth: 59)
+            check(mergedMeasure.hasSystemIsland && mergedMeasure.opaqueWidth == 133, "multi-row alpha merge detects 133px pill across rows")
         }
     }
 }

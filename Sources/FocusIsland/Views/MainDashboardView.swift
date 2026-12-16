@@ -26,6 +26,7 @@ struct MainDashboardView: View, @MainActor Equatable {
     var onOpenHistory: (() -> Void)? = nil
     /// The coffee cup (keep the display awake); only the island passes one.
     var keepAwake: KeepAwakeController? = nil
+    var onOpenFullScreenFocus: (() -> Void)? = nil
 
     @State private var showQuickColorPopover = false
     @Namespace private var modeSwitcherNamespace
@@ -50,6 +51,7 @@ struct MainDashboardView: View, @MainActor Equatable {
             && (lhs.onDragEnded == nil) == (rhs.onDragEnded == nil)
             && (lhs.onOpenHistory == nil) == (rhs.onOpenHistory == nil)
             && lhs.keepAwake === rhs.keepAwake
+            && (lhs.onOpenFullScreenFocus == nil) == (rhs.onOpenFullScreenFocus == nil)
     }
 
     private var isDark: Bool {
@@ -234,6 +236,19 @@ struct MainDashboardView: View, @MainActor Equatable {
                             accent: palette.accent.color,
                             language: timerStore.preferredLanguage
                         )
+                    }
+
+                    if let onOpenFullScreenFocus, showTimer {
+                        Button(action: onOpenFullScreenFocus) {
+                            headerActionPill {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(secondaryText)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help(t("全屏沉浸专注模式", "Full-Screen Focus Mode"))
+                        .accessibilityLabel(t("全屏沉浸专注模式", "Full-Screen Focus Mode"))
                     }
 
                     // Quick Color Customizer

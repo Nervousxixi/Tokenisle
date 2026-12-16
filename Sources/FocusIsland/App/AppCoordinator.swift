@@ -15,6 +15,7 @@ final class AppCoordinator {
     let mediaMonitor = SystemMediaMonitor()
     let powerMonitor = PowerMonitor()
     let updateChecker = UpdateChecker()
+    let appUpdater = AppUpdater()
     /// The coffee cup and "keep awake during focus": one display-sleep assertion at most.
     let keepAwake = KeepAwakeController()
     private var keepAwakeObserver: AnyCancellable?
@@ -23,8 +24,10 @@ final class AppCoordinator {
     private var menuBarController: MenuBarController?
     private var dynamicIslandController: DynamicIslandPanelController?
     private var floatingHUDController: FloatingHUDController?
+    private var focusStandbyController: FocusStandbyWindowController?
 
     private var settingsWindow: NSWindow?
+    private var updateWindow: NSWindow?
     private let settingsNav = SettingsNavigationModel()
     private var onboardingWindow: NSWindow?
     private var onboardingCloseObserver: NSObjectProtocol?
@@ -53,7 +56,9 @@ final class AppCoordinator {
             updateChecker: updateChecker,
             onOpenSettings: { [weak self] in self?.openSettings() },
             onConnectPlatform: { [weak self] platform in self?.connectPlatform(platform) },
-            onOpenHistory: { [weak self] in self?.openHistory() }
+            onOpenHistory: { [weak self] in self?.openHistory() },
+            onToggleFullScreenFocus: { [weak self] in self?.toggleFullScreenFocus() },
+            onOpenUpdate: { [weak self] info in self?.presentUpdateWindow(for: info) }
         )
         startUpdateChecks()
 
@@ -65,7 +70,8 @@ final class AppCoordinator {
             keepAwake: keepAwake,
             onOpenSettings: { [weak self] in self?.openSettings() },
             onConnectPlatform: { [weak self] platform in self?.connectPlatform(platform) },
-            onOpenHistory: { [weak self] in self?.openHistory() }
+            onOpenHistory: { [weak self] in self?.openHistory() },
+            onToggleFullScreenFocus: { [weak self] in self?.toggleFullScreenFocus() }
         )
 
         floatingHUDController = FloatingHUDController(
@@ -74,7 +80,22 @@ final class AppCoordinator {
             usageCoordinator: usageCoordinator,
             onOpenSettings: { [weak self] in self?.openSettings() },
             onConnectPlatform: { [weak self] platform in self?.connectPlatform(platform) },
-            onOpenHistory: { [weak self] in self?.openHistory() }
+            onOpenHistory: { [weak self] in self?.openHistory() },
+            onToggleFullScreenFocus: { [weak self] in self?.toggleFullScreenFocus() }
+        )
+
+        focusStandbyController = FocusStandbyWindowController(
+            timerStore: timerStore,
+            themeManager: themeManager,
+            usageCoordinator: usageCoordinator,
+            keepAwake: keepAwake,
+            onWillPresent: { [weak self] in
+                self?.dynamicIslandController?.collapse()
+                self?.mediaMonitor.setSuspended(true)
+            },
+            onDidDismiss: { [weak self] in
+                self?.mediaMonitor.setSuspended(false)
+            }
         )
 
         // Nothing is fetched (no keychain read, no hidden web page, no `ps`) while the AI usage
@@ -131,6 +152,7 @@ final class AppCoordinator {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.usageCoordinator.handleSystemDidWake()
+                self?.mediaMonitor.invalidatePixelMonitorCache()
             }
         }
         screenObserver = NotificationCenter.default.addObserver(
@@ -208,6 +230,7 @@ final class AppCoordinator {
         keepAwakeObserver?.cancel()
         keepAwakeObserver = nil
         keepAwake.shutdown()
+        focusStandbyController?.dismiss(immediate: true)
         timerStore.prepareForTermination()
         // Settings saves are debounced onto a background queue; write anything still pending now.
         themeManager.flushPendingSaves()
@@ -280,7 +303,8 @@ final class AppCoordinator {
             timerModuleEnabled: surfaces.showTimerModule,
             islandEnabled: surfaces.showDynamicIsland,
             toggleTimer: surfaces.hotkeyToggleTimer,
-            toggleIsland: surfaces.hotkeyToggleIsland
+            toggleIsland: surfaces.hotkeyToggleIsland,
+            toggleStandby: surfaces.hotkeyToggleStandby
         )
         guard signature != appliedHotkeyConfig else { return }
         appliedHotkeyConfig = signature
@@ -290,7 +314,8 @@ final class AppCoordinator {
             timerModuleEnabled: surfaces.showTimerModule,
             islandEnabled: surfaces.showDynamicIsland,
             toggleTimer: surfaces.hotkeyToggleTimer,
-            toggleIsland: surfaces.hotkeyToggleIsland
+            toggleIsland: surfaces.hotkeyToggleIsland,
+            toggleStandby: surfaces.hotkeyToggleStandby
         )
         guard !plan.register.isEmpty else {
             hotkeys.unregisterAll()
@@ -303,6 +328,8 @@ final class AppCoordinator {
                 return (binding.keyCode, binding.modifiers, { [weak self] in self?.dynamicIslandController?.quickTogglePlayPause() })
             case .toggleIsland:
                 return (binding.keyCode, binding.modifiers, { [weak self] in self?.dynamicIslandController?.toggleCard() })
+            case .toggleStandby:
+                return (binding.keyCode, binding.modifiers, { [weak self] in self?.toggleFullScreenFocus() })
             }
         }
         let accepted = hotkeys.register(bindings)
@@ -413,6 +440,7 @@ final class AppCoordinator {
                 tokenLedgerStore: tokenLedgerStore,
                 powerMonitor: powerMonitor,
                 hotkeyStatus: hotkeyStatus,
+                updateChecker: updateChecker,
                 nav: settingsNav,
                 onConnectPlatform: { [weak self] p in self?.connectPlatform(p) },
                 onShowGuide: { [weak self] in
@@ -420,7 +448,8 @@ final class AppCoordinator {
                     self?.onboardingWindow?.close()
                     self?.onboardingWindow = nil
                     self?.presentOnboarding()
-                }
+                },
+                onOpenUpdate: { [weak self] info in self?.presentUpdateWindow(for: info) }
             )
             // A hosting controller (not a bare hosting view) lets SwiftUI's `NavigationSplitView`
             // put its `.toolbar` and `.navigationTitle` into the window's unified title bar.
@@ -445,6 +474,51 @@ final class AppCoordinator {
     func openHistory() {
         settingsNav.openStudyHistoryFromOutside()
         openSettings()
+    }
+
+    func toggleFullScreenFocus() {
+        focusStandbyController?.toggle()
+    }
+
+    func presentUpdateWindow(for info: UpdateInfo) {
+        if !appUpdater.state.isBusy {
+            appUpdater.reset()
+        }
+        let view = AppUpdateSheetView(
+            info: info,
+            currentVersion: updateChecker.currentVersion,
+            updater: appUpdater,
+            themeManager: themeManager,
+            onClose: { [weak self] in
+                self?.updateWindow?.close()
+            },
+            onWillTerminate: { [weak self] in
+                self?.prepareForUpdateRelaunch()
+            }
+        )
+        if let win = updateWindow {
+            win.contentViewController = NSHostingController(rootView: view)
+            win.appearance = themeManager.theme.appearance.nsAppearance
+            win.makeKeyAndOrderFront(nil)
+        } else {
+            let hosting = NSHostingController(rootView: view)
+            let win = NSWindow(contentViewController: hosting)
+            win.title = L10n.t("软件更新", "Software Update", language: themeManager.resolvedLanguage)
+            win.styleMask = [.titled, .closable]
+            win.appearance = themeManager.theme.appearance.nsAppearance
+            win.setContentSize(NSSize(width: 460, height: 380))
+            win.center()
+            win.isReleasedWhenClosed = false
+            updateWindow = win
+            win.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func prepareForUpdateRelaunch() {
+        focusStandbyController?.dismiss(immediate: true)
+        mediaMonitor.shutdown()
+        hotkeys.unregisterAll()
     }
 
     func connectPlatform(_ platform: AIPlatform) {

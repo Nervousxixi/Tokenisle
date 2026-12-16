@@ -337,6 +337,35 @@ public final class TimerStore: ObservableObject {
         }
     }
 
+    /// Continuous monotonic elapsed seconds for smooth sub-second progress rendering (e.g. Full-Screen Focus).
+    /// Falls back to `elapsedSeconds` when paused.
+    public var liveElapsedSeconds: TimeInterval {
+        guard isRunning, let start = runStartMonotonic else {
+            return elapsedSeconds
+        }
+        let live = accumulatedSeconds + max(0, monotonicNow() - start)
+        switch mode {
+        case .pomodoro:
+            return min(live, totalPhaseDuration)
+        case .stopwatch:
+            return live
+        }
+    }
+
+    /// Continuous sub-second completed fraction in [0, 1] driven by `liveElapsedSeconds`.
+    public var liveCompletedFraction: Double {
+        let total = max(1, totalPhaseDuration)
+        let live = liveElapsedSeconds
+        switch mode {
+        case .pomodoro:
+            return min(max(live / total, 0), 1)
+        case .stopwatch:
+            let mod = live.truncatingRemainder(dividingBy: total)
+            if live > 0 && mod == 0 { return 1.0 }
+            return min(max(mod / total, 0), 1)
+        }
+    }
+
     public var hasActiveSession: Bool {
         Self.hasActiveSession(isRunning: isRunning, elapsedSeconds: elapsedSeconds)
     }
@@ -711,6 +740,35 @@ public final class TimerStore: ObservableObject {
         guard Self.clamped(copy) != settings else { return }
         restartIdleFocusBlock()
         updateSettings(copy)
+    }
+
+    /// Sets the duration of the active Pomodoro phase (`focus`, `shortBreak`, or `longBreak`)
+    /// when no session is currently in progress.
+    public func setCurrentPhaseDuration(seconds: Int) {
+        guard mode == .pomodoro, !hasActiveSession else { return }
+        switch phase {
+        case .focus:
+            setCustomFocusDuration(seconds: seconds)
+        case .shortBreak:
+            let mins = min(max(Self.roundedFocusMinutes(forSeconds: seconds), Self.shortBreakMinutesRange.lowerBound), Self.shortBreakMinutesRange.upperBound)
+            var copy = settings
+            copy.shortBreakMinutes = mins
+            guard copy != settings else { return }
+            updateSettings(copy)
+        case .longBreak:
+            let mins = min(max(Self.roundedFocusMinutes(forSeconds: seconds), Self.longBreakMinutesRange.lowerBound), Self.longBreakMinutesRange.upperBound)
+            var copy = settings
+            copy.longBreakMinutes = mins
+            guard copy != settings else { return }
+            updateSettings(copy)
+        }
+    }
+
+    /// Nudges the current Pomodoro phase duration by `deltaSeconds` when idle.
+    public func nudgeCurrentPhaseDuration(deltaSeconds: Int) {
+        guard mode == .pomodoro, !hasActiveSession else { return }
+        let current = Int(configuredPhaseDuration.rounded())
+        setCurrentPhaseDuration(seconds: current + deltaSeconds)
     }
 
     /// Puts `seconds` (clamped to 30 s ... 5 h) into quick length `index` and saves it. If another

@@ -77,31 +77,35 @@ public actor MenuBarAgentPixelMonitor {
             return nil
         }
 
-        let rowY = min(MenuBarAgentIslandAnalyzer.sampleRowY, max(0, image.height - 1))
-        guard let rowCrop = image.cropping(to: CGRect(x: 0, y: rowY, width: image.width, height: 1)) else {
-            return nil
-        }
+        let w = image.width
+        let h = image.height
+        guard w > 0, h > 0 else { return nil }
 
-        var pixels = [UInt8](repeating: 0, count: image.width * 4)
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
         let drew = pixels.withUnsafeMutableBytes { buf -> Bool in
             guard let base = buf.baseAddress,
                   let ctx = CGContext(
                       data: base,
-                      width: image.width,
-                      height: 1,
+                      width: w,
+                      height: h,
                       bitsPerComponent: 8,
-                      bytesPerRow: image.width * 4,
+                      bytesPerRow: w * 4,
                       space: CGColorSpaceCreateDeviceRGB(),
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                   ) else {
                 return false
             }
-            ctx.draw(rowCrop, in: CGRect(x: 0, y: 0, width: image.width, height: 1))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
         guard drew else { return nil }
 
-        let alphas = (0..<image.width).map { pixels[$0 * 4 + 3] }
+        let rows: [[UInt8]] = MenuBarAgentIslandAnalyzer.sampleRowYs.map { targetY in
+            let rowY = min(max(0, targetY), h - 1)
+            let rowOffset = rowY * w * 4
+            return (0..<w).map { pixels[rowOffset + $0 * 4 + 3] }
+        }
+        let alphas = MenuBarAgentIslandAnalyzer.mergeAlphaRows(rows)
         return MenuBarAgentIslandAnalyzer.analyzeAlphaRow(alphas, cutoutWidth: cutoutWidth)
     }
 }

@@ -84,6 +84,7 @@ public final class SystemMediaMonitor: ObservableObject {
     /// Last CoreAudio answer for the default output device, reused by `.menuBarOnly` probes.
     private var outputDeviceRunning: Bool = false
     private var isShutDown = false
+    private var isSuspended = false
 
     /// True while the pointer's distance from the top edge matters (in or just leaving a
     /// Full-Screen Space); otherwise pointer moves need no menu bar probe at all.
@@ -103,6 +104,7 @@ public final class SystemMediaMonitor: ObservableObject {
     private var fullscreenHideGraceWorkItem: DispatchWorkItem?
     private var pollTimer: Timer?
     private var currentPollInterval: TimeInterval = SystemMediaMonitor.pollInterval
+    private var currentPollTolerance: TimeInterval = SystemMediaMonitor.pollTolerance
 
     // Notch activity (see `NotchActivityDetector`).
     private var notchDebouncer = NotchYieldDebouncer()
@@ -140,6 +142,7 @@ public final class SystemMediaMonitor: ObservableObject {
     private func schedulePollTimer(interval: TimeInterval, tolerance: TimeInterval) {
         pollTimer?.invalidate()
         currentPollInterval = interval
+        currentPollTolerance = tolerance
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refreshAllSignals()
@@ -151,8 +154,32 @@ public final class SystemMediaMonitor: ObservableObject {
     }
 
     public func setPollInterval(_ interval: TimeInterval, tolerance: TimeInterval) {
-        guard abs(interval - currentPollInterval) > 0.01 else { return }
+        guard abs(interval - currentPollInterval) > 0.01 || abs(tolerance - currentPollTolerance) > 0.01 else { return }
+        currentPollInterval = interval
+        currentPollTolerance = tolerance
+        guard !isSuspended && !isShutDown else { return }
         schedulePollTimer(interval: interval, tolerance: tolerance)
+    }
+
+    /// Suspends background menu-bar/media/pixel polling while a Full-Screen Focus overlay covers
+    /// the screen, eliminating unnecessary background wakeups and Energy Impact.
+    public func setSuspended(_ suspended: Bool) {
+        guard suspended != isSuspended, !isShutDown else { return }
+        isSuspended = suspended
+        if suspended {
+            pollTimer?.invalidate()
+            pollTimer = nil
+            pendingProbeMode = nil
+            pixelProbeTask?.cancel()
+            pixelProbeTask = nil
+            pixelFollowUpWorkItem?.cancel()
+            pixelFollowUpWorkItem = nil
+            notchFollowUpWorkItem?.cancel()
+            notchFollowUpWorkItem = nil
+        } else {
+            schedulePollTimer(interval: currentPollInterval, tolerance: currentPollTolerance)
+            refreshAllSignals()
+        }
     }
 
     deinit {
@@ -458,6 +485,7 @@ public final class SystemMediaMonitor: ObservableObject {
     }
 
     public func refreshAllSignals() {
+        guard !isShutDown, !isSuspended else { return }
         guard Self.slotNeedsSignals(slotOverride) else {
             recomputeSlotMode()
             // A fixed position skips the audio / camera probes, but the island must still get out
@@ -488,6 +516,7 @@ public final class SystemMediaMonitor: ObservableObject {
 
     private func triggerPixelProbeIfNeeded(force: Bool = false) {
         guard !isShutDown,
+              !isSuspended,
               MenuBarAgentPixelMonitor.hasScreenRecordingPermission(),
               pixelProbeTask == nil,
               let screen = DynamicIslandGeometry.preferredScreen() else { return }
@@ -557,7 +586,7 @@ public final class SystemMediaMonitor: ObservableObject {
                         self.triggerPixelProbeIfNeeded(force: true)
                     }
                     self.pixelFollowUpWorkItem = item
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
                 }
             }
         }
@@ -566,7 +595,7 @@ public final class SystemMediaMonitor: ObservableObject {
     /// Called on pointer movement so hovering to/away from the top edge in Full-Screen updates
     /// the island immediately instead of waiting for the 1s poll timer.
     public func handleMousePositionChanged() {
-        guard needsTopEdgeMouseTracking else { return }
+        guard !isShutDown, !isSuspended, needsTopEdgeMouseTracking else { return }
         let now = Date()
         guard now.timeIntervalSince(lastMouseProbeAt) >= 0.06 else { return }
         lastMouseProbeAt = now
@@ -587,7 +616,7 @@ public final class SystemMediaMonitor: ObservableObject {
     /// screen metadata is read here; a request made while a probe is running is merged into a
     /// single follow-up (`.full` wins over `.menuBarOnly`).
     private func applySignals(mode: ProbeKind = .full) {
-        guard !isShutDown else { return }
+        guard !isShutDown, !isSuspended else { return }
         if probeInFlight {
             pendingProbeMode = (mode == .full || pendingProbeMode == .full) ? .full : .menuBarOnly
             return

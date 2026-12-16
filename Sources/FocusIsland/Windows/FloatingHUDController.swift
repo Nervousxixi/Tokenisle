@@ -85,6 +85,7 @@ private struct FloatingHUDContainerView: View {
     let onDragChanged: () -> Void
     let onDragEnded: () -> Void
     let onOpenHistory: () -> Void
+    let onOpenFullScreenFocus: () -> Void
     let onMeasuredHeight: (CGFloat) -> Void
     let onOpenDashboard: () -> Void
     let onHoverPlatform: (AIPlatform, CGFloat) -> Void
@@ -118,7 +119,8 @@ private struct FloatingHUDContainerView: View {
                     onConnectPlatform: onConnectPlatform,
                     onDragChanged: { _ in onDragChanged() },
                     onDragEnded: onDragEnded,
-                    onOpenHistory: onOpenHistory
+                    onOpenHistory: onOpenHistory,
+                    onOpenFullScreenFocus: onOpenFullScreenFocus
                 )
                 // The dashboard re-renders only when its own inputs or observed objects change,
                 // not when the container does (hover, dock edge, pin).
@@ -222,6 +224,7 @@ final class FloatingHUDController: NSObject {
     private let onOpenSettings: () -> Void
     private let onConnectPlatform: (AIPlatform) -> Void
     private let onOpenHistory: () -> Void
+    private let onToggleFullScreenFocus: () -> Void
 
     private let vm = FloatingHUDViewModel()
     private var panel: FloatingHUDPanel?
@@ -286,7 +289,8 @@ final class FloatingHUDController: NSObject {
         paths: PersistencePaths = PersistencePaths(),
         onOpenSettings: @escaping () -> Void,
         onConnectPlatform: @escaping (AIPlatform) -> Void,
-        onOpenHistory: @escaping () -> Void = {}
+        onOpenHistory: @escaping () -> Void = {},
+        onToggleFullScreenFocus: @escaping () -> Void = {}
     ) {
         self.timerStore = timerStore
         self.themeManager = themeManager
@@ -295,6 +299,7 @@ final class FloatingHUDController: NSObject {
         self.onOpenSettings = onOpenSettings
         self.onConnectPlatform = onConnectPlatform
         self.onOpenHistory = onOpenHistory
+        self.onToggleFullScreenFocus = onToggleFullScreenFocus
         super.init()
 
         loadHUDState()
@@ -338,6 +343,7 @@ final class FloatingHUDController: NSObject {
             onDragChanged: { [weak self] in self?.handleDragChanged() },
             onDragEnded: { [weak self] in self?.handleDragEnded() },
             onOpenHistory: onOpenHistory,
+            onOpenFullScreenFocus: onToggleFullScreenFocus,
             onMeasuredHeight: { [weak self] measured in self?.handleMeasuredCardHeight(measured) },
             onOpenDashboard: { [weak self] in self?.openDashboardFromDock() },
             // The ring's centre is not needed: the dock's layout is fixed, so the controller works

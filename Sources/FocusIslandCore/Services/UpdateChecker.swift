@@ -39,10 +39,29 @@ public struct UpdateInfo: Equatable, Sendable {
     public let version: String
     /// The release page, always an https://github.com/ URL.
     public let url: URL
+    /// Trusted GitHub Release zip download URL when present.
+    public let downloadURL: URL?
+    /// Lowercase 64-char SHA-256 hex digest of the zip asset when present.
+    public let expectedSHA256: String?
+    /// Size in bytes of the zip asset when present.
+    public let assetSize: Int64?
+    /// Release notes body when present.
+    public let releaseNotes: String?
 
-    public init(version: String, url: URL) {
+    public init(
+        version: String,
+        url: URL,
+        downloadURL: URL? = nil,
+        expectedSHA256: String? = nil,
+        assetSize: Int64? = nil,
+        releaseNotes: String? = nil
+    ) {
         self.version = version
         self.url = url
+        self.downloadURL = downloadURL
+        self.expectedSHA256 = expectedSHA256
+        self.assetSize = assetSize
+        self.releaseNotes = releaseNotes
     }
 }
 
@@ -83,11 +102,27 @@ public enum UpdateCheckPolicy {
     }
 
     /// The newer release, or nil when `latestTag` is not newer than `current` or either is not a version.
-    public static func newerRelease(current: String, latestTag: String, url: URL) -> UpdateInfo? {
+    public static func newerRelease(
+        current: String,
+        latestTag: String,
+        url: URL,
+        downloadURL: URL? = nil,
+        expectedSHA256: String? = nil,
+        assetSize: Int64? = nil,
+        releaseNotes: String? = nil
+    ) -> UpdateInfo? {
         guard let cur = SemanticVersion(current), let latest = SemanticVersion(latestTag), latest > cur,
               isTrustedReleaseURL(url)
         else { return nil }
-        return UpdateInfo(version: latest.description, url: url)
+        let trustedDownload = downloadURL.flatMap { isTrustedDownloadURL($0) ? $0 : nil }
+        return UpdateInfo(
+            version: latest.description,
+            url: url,
+            downloadURL: trustedDownload,
+            expectedSHA256: parseSHA256Digest(expectedSHA256),
+            assetSize: assetSize,
+            releaseNotes: releaseNotes
+        )
     }
 
     /// Only a GitHub page is ever opened from the update item.
@@ -95,19 +130,124 @@ public enum UpdateCheckPolicy {
         url.scheme == "https" && url.host?.lowercased() == "github.com"
     }
 
+    /// Only a Tokenisle zip hosted on GitHub Releases is ever downloaded in-app.
+    public static func isTrustedDownloadURL(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.host?.lowercased() == "github.com" else { return false }
+        let lowerPath = url.path.lowercased()
+        return lowerPath.hasPrefix("/nervousxixi/tokenisle/releases/download/") && lowerPath.hasSuffix(".zip")
+    }
+
+    public static func parseSHA256Digest(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text.hasPrefix("sha256:") {
+            text.removeFirst("sha256:".count)
+            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard text.count == 64, text.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }) else {
+            return nil
+        }
+        return text
+    }
+
+    public static func extractSHA256(fromBody body: String?) -> String? {
+        guard let body else { return nil }
+        for line in body.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let digest = parseSHA256Digest(trimmed) {
+                return digest
+            }
+            for token in trimmed.split(whereSeparator: { $0.isWhitespace || $0 == "`" }) {
+                if let digest = parseSHA256Digest(String(token)) {
+                    return digest
+                }
+            }
+        }
+        return nil
+    }
+
     public struct Release: Equatable, Sendable {
         public let tag: String
         public let url: URL
+        public let downloadURL: URL?
+        public let expectedSHA256: String?
+        public let assetSize: Int64?
+        public let releaseNotes: String?
+
+        public init(
+            tag: String,
+            url: URL,
+            downloadURL: URL? = nil,
+            expectedSHA256: String? = nil,
+            assetSize: Int64? = nil,
+            releaseNotes: String? = nil
+        ) {
+            self.tag = tag
+            self.url = url
+            self.downloadURL = downloadURL
+            self.expectedSHA256 = expectedSHA256
+            self.assetSize = assetSize
+            self.releaseNotes = releaseNotes
+        }
     }
 
-    /// `tag_name` and `html_url` of GitHub's "latest release" answer; drafts and pre-releases are ignored.
+    /// `tag_name`, `html_url`, preferred zip asset, digest, size, and `body` of GitHub's
+    /// "latest release" answer; drafts and pre-releases are ignored.
     public static func parseRelease(_ data: Data) -> Release? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = object["tag_name"] as? String,
               let page = object["html_url"] as? String, let url = URL(string: page)
         else { return nil }
         if (object["draft"] as? Bool) == true || (object["prerelease"] as? Bool) == true { return nil }
-        return Release(tag: tag, url: url)
+
+        let rawBody = (object["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let releaseNotes = (rawBody?.isEmpty == false) ? rawBody : nil
+        let bodySHA = extractSHA256(fromBody: releaseNotes)
+
+        var chosenDownloadURL: URL?
+        var chosenSHA: String?
+        var chosenSize: Int64?
+
+        if let assets = object["assets"] as? [[String: Any]] {
+            let versionTag = SemanticVersion(tag)?.description
+            let preferredNames: [String] = versionTag.map { ["Tokenisle-\($0)-macOS.zip", "Tokenisle-macOS.zip"] } ?? ["Tokenisle-macOS.zip"]
+
+            func assetScore(_ name: String) -> Int {
+                if let idx = preferredNames.firstIndex(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                    return idx
+                }
+                if name.lowercased().hasPrefix("tokenisle") && name.lowercased().hasSuffix(".zip") {
+                    return 10
+                }
+                return 999
+            }
+
+            let candidates = assets.compactMap { asset -> (score: Int, url: URL, digest: String?, size: Int64?)? in
+                guard let name = asset["name"] as? String,
+                      let dlStr = asset["browser_download_url"] as? String,
+                      let dlURL = URL(string: dlStr),
+                      isTrustedDownloadURL(dlURL) else { return nil }
+                let score = assetScore(name)
+                guard score < 999 else { return nil }
+                let digest = parseSHA256Digest(asset["digest"] as? String)
+                let size = (asset["size"] as? NSNumber)?.int64Value
+                return (score, dlURL, digest, size)
+            }
+            if let best = candidates.min(by: { $0.score < $1.score }) {
+                chosenDownloadURL = best.url
+                chosenSHA = best.digest ?? bodySHA
+                chosenSize = best.size
+            }
+        }
+
+        return Release(
+            tag: tag,
+            url: url,
+            downloadURL: chosenDownloadURL,
+            expectedSHA256: chosenSHA,
+            assetSize: chosenSize,
+            releaseNotes: releaseNotes
+        )
     }
 }
 
@@ -137,13 +277,19 @@ public final class UpdateChecker: ObservableObject {
     static let lastAttemptKey = "Tokenisle.update.lastAttempt"
     static let latestTagKey = "Tokenisle.update.latestTag"
     static let latestURLKey = "Tokenisle.update.latestURL"
+    static let latestDownloadURLKey = "Tokenisle.update.latestDownloadURL"
+    static let latestSHA256Key = "Tokenisle.update.latestSHA256"
+    static let latestAssetSizeKey = "Tokenisle.update.latestAssetSize"
+    static let latestReleaseNotesKey = "Tokenisle.update.latestReleaseNotes"
 
     public init(
         defaults: UserDefaults = .standard,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundleVersion: String = AppVersion.current,
         now: @escaping () -> Date = Date.init,
-        fetch: @escaping @Sendable (URL, String) async throws -> Data = UpdateChecker.fetchFromNetwork
+        fetch: @escaping @Sendable (URL, String) async throws -> Data = { url, userAgent in
+            try await UpdateChecker.fetchFromNetwork(url: url, userAgent: userAgent)
+        }
     ) {
         self.defaults = defaults
         self.environment = environment
@@ -188,6 +334,26 @@ public final class UpdateChecker: ObservableObject {
             defaults.set(now(), forKey: Self.lastSuccessKey)
             defaults.set(release.tag, forKey: Self.latestTagKey)
             defaults.set(release.url.absoluteString, forKey: Self.latestURLKey)
+            if let dl = release.downloadURL {
+                defaults.set(dl.absoluteString, forKey: Self.latestDownloadURLKey)
+            } else {
+                defaults.removeObject(forKey: Self.latestDownloadURLKey)
+            }
+            if let sha = release.expectedSHA256 {
+                defaults.set(sha, forKey: Self.latestSHA256Key)
+            } else {
+                defaults.removeObject(forKey: Self.latestSHA256Key)
+            }
+            if let size = release.assetSize {
+                defaults.set(NSNumber(value: size), forKey: Self.latestAssetSizeKey)
+            } else {
+                defaults.removeObject(forKey: Self.latestAssetSizeKey)
+            }
+            if let notes = release.releaseNotes {
+                defaults.set(notes, forKey: Self.latestReleaseNotesKey)
+            } else {
+                defaults.removeObject(forKey: Self.latestReleaseNotesKey)
+            }
             refreshAvailableFromCache()
             if let info = available { return .updateAvailable(info) }
             return .upToDate
@@ -204,7 +370,19 @@ public final class UpdateChecker: ObservableObject {
             available = nil
             return
         }
-        available = UpdateCheckPolicy.newerRelease(current: currentVersion, latestTag: tag, url: url)
+        let dlURL = defaults.string(forKey: Self.latestDownloadURLKey).flatMap { URL(string: $0) }
+        let sha = defaults.string(forKey: Self.latestSHA256Key)
+        let size = (defaults.object(forKey: Self.latestAssetSizeKey) as? NSNumber)?.int64Value
+        let notes = defaults.string(forKey: Self.latestReleaseNotesKey)
+        available = UpdateCheckPolicy.newerRelease(
+            current: currentVersion,
+            latestTag: tag,
+            url: url,
+            downloadURL: dlURL,
+            expectedSHA256: sha,
+            assetSize: size,
+            releaseNotes: notes
+        )
     }
 
     public nonisolated static func fetchFromNetwork(url: URL, userAgent: String) async throws -> Data {

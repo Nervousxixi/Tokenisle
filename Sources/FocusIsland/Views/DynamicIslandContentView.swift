@@ -117,6 +117,7 @@ struct DynamicIslandContentView: View {
     let onOpenSettings: () -> Void
     let onConnectPlatform: (AIPlatform) -> Void
     var onOpenHistory: () -> Void = {}
+    var onOpenFullScreenFocus: (() -> Void)? = nil
 
     /// Quick slot whose wheels popover is open (from its right-click menu).
 
@@ -228,7 +229,8 @@ struct DynamicIslandContentView: View {
                             onConnectPlatform: onConnectPlatform,
                             onCollapse: onCollapse,
                             onOpenHistory: onOpenHistory,
-                            keepAwake: keepAwake
+                            keepAwake: keepAwake,
+                            onOpenFullScreenFocus: onOpenFullScreenFocus
                         )
                         // This view re-renders on every timer tick; the dashboard only re-renders when
                         // its own inputs or observed objects change while open.
