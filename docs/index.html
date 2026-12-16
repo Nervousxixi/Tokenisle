@@ -147,18 +147,17 @@ h1 { font-size: clamp(46px, 8vw, 96px); line-height: 1.02; letter-spacing: -.045
 /* Hints under Download: plain grey line for non-Mac visitors, an accent pill for Mac visitors. */
 .dl-hint { margin-top: 14px; }
 .dl-hint ~ .meta:not(.dl-hint) { margin-top: 6px; }
-.dl-hint-mac { margin-top: 16px; }
+.dl-hint-mac { width: 100%; max-width: 680px; margin: 16px auto 0; text-align: center; }
 .dl-wrap:has(> .dl-hint-mac:not([hidden])) ~ .meta:not(.dl-hint) { margin-top: 12px; }
-/* The buttons and the first-launch hint share one column as wide as the button row: the hint
-   (contain: inline-size) adds nothing to the column's width, so the pill never gets wider. */
-.dl-wrap { display: grid; justify-items: center; width: fit-content; max-width: 100%; margin: 0 auto; }
-.dl-wrap > .dl-hint-mac { contain: inline-size; justify-self: stretch; min-width: 0; }
+.dl-wrap { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 100%; margin: 0 auto; }
 /* Keeps a phrase on one line; lines break only between phrases (after › or ·). */
 .nw { white-space: nowrap; }
 .meta-fine { text-wrap: balance; }
-.dl-pill { display: inline-flex; align-items: flex-start; gap: 8px; max-width: 100%; box-sizing: border-box; padding: 7px 14px 7px 11px; border-radius: 14px; font-size: 13px; line-height: 1.45; color: #dff4ff; text-align: left;
-  background: linear-gradient(90deg, rgba(79,209,255,.13), rgba(139,92,246,.13)); box-shadow: inset 0 0 0 1px rgba(79,209,255,.38), 0 0 18px rgba(79,209,255,.08); }
-.dl-pill svg { flex: none; width: 15px; height: 15px; margin-top: 2px; stroke: var(--cyan); }
+.dl-pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; max-width: 100%; box-sizing: border-box; padding: 8px 16px 8px 13px; border-radius: 999px; font-size: 13px; line-height: 1.45; color: rgba(226,244,255,.92); text-align: center;
+  background: linear-gradient(135deg, rgba(79,209,255,.11), rgba(139,92,246,.11)); box-shadow: inset 0 0 0 1px rgba(125,211,252,.28), 0 8px 24px rgba(0,0,0,.22); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.dl-pill svg { flex: none; width: 15px; height: 15px; stroke: var(--cyan); }
+.dl-pill .sep { color: rgba(125,211,252,.65); margin: 0 2px; }
+.dl-pill strong { color: #fff; font-weight: 600; }
 .dl-pill-t { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
 .scroll-cue { margin: 54px auto 0; width: 22px; height: 34px; border-radius: 12px; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.25); position: relative; opacity: calc(1 - var(--hp, 0) * 4); }
 .scroll-cue::after { content: ""; position: absolute; left: 50%; top: 7px; width: 3px; height: 7px; margin-left: -1.5px; border-radius: 2px; background: rgba(255,255,255,.6); animation: cue 1.8s var(--ease) infinite; }
@@ -339,24 +338,45 @@ input[type=range]:focus-visible { box-shadow: 0 0 0 3px rgba(79,209,255,.4); }
 
 /* ---------- edge + ledger ---------- */
 .edge { padding: 160px 0 0; }
-.edge-stage-wrap { margin-top: 48px; }
+.edge-ctl { display: flex; justify-content: center; margin: 28px auto 0; max-width: 760px; }
+.edge-stage-wrap { margin-top: 26px; }
 #edgeMac { --w: 1076px; --h: 520px; cursor: default; }
-.edge-hair { position: absolute; right: 0; top: 120px; width: 3px; height: 260px; border-radius: 2px 0 0 2px; background: linear-gradient(var(--cyan), var(--violet)); opacity: .8; box-shadow: 0 0 14px rgba(79,209,255,.6); transition: opacity .3s; z-index: 4; animation: hair 2.6s ease-in-out infinite; }
+.edge-hair { position: absolute; right: 0; top: 120px; width: 4px; height: 220px; border-radius: 3px 0 0 3px; background: linear-gradient(var(--cyan), var(--violet)); opacity: .85; box-shadow: 0 0 14px rgba(79,209,255,.6); transition: opacity .3s, top .4s var(--spring), left .4s var(--spring), right .4s var(--spring); z-index: 4; animation: hair 2.6s ease-in-out infinite; cursor: grab; touch-action: none; }
+#edgeMac.edge-left .edge-hair { right: auto; left: 0; border-radius: 0 3px 3px 0; }
 @keyframes hair { 0%, 100% { opacity: .45; } 50% { opacity: .95; } }
-.dock { position: absolute; right: 12px; top: 96px; width: 84px; padding: 12px 0; border-radius: 26px; display: grid; gap: 14px; justify-items: center; z-index: 5; transform: translateX(120px); opacity: 0;
-  transition: transform .7s var(--spring), opacity .4s var(--ease); background: rgba(28,28,34,.55); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
-.open .dock { transform: none; opacity: 1; }
-.open .edge-hair { opacity: 0; animation: none; }
-.dock .tm { font-size: 13px; font-weight: 700; padding: 6px 10px; border-radius: 99px; background: rgba(0,0,0,.4); font-variant-numeric: tabular-nums; }
-.dring { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; position: relative; cursor: pointer; transition: transform .4s var(--spring); }
-.dring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; padding: 4px; background: conic-gradient(var(--c) calc(var(--p) * 1%), rgba(255,255,255,.12) 0);
+.snap-ghost { position: absolute; top: 64px; width: 6px; height: 392px; border-radius: 99px; background: linear-gradient(var(--cyan), var(--violet)); opacity: 0; pointer-events: none; z-index: 4; transition: opacity .22s var(--ease), transform .35s var(--spring); filter: blur(.5px); box-shadow: 0 0 18px rgba(79,209,255,.65); }
+.snap-ghost.right { right: 8px; }
+.snap-ghost.left { left: 8px; }
+.snap-ghost.on { opacity: .78; }
+.dock { position: absolute; left: 978px; top: 46px; width: 84px; padding: 10px 0 12px; border-radius: 26px; display: grid; gap: 8px; justify-items: center; z-index: 5; transform: translateX(0); opacity: 1;
+  transition: left .62s var(--spring), top .62s var(--spring), transform .5s var(--spring), opacity .35s var(--ease), width .45s var(--spring), border-radius .45s var(--spring), background .35s var(--ease), border-color .35s var(--ease), box-shadow .4s var(--ease);
+  background: rgba(28,28,34,.58); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); box-shadow: 0 24px 64px rgba(0,0,0,.5); cursor: grab; user-select: none; touch-action: none; }
+.dock.hidden-strip { opacity: 0; pointer-events: none; transform: translateX(110px); }
+#edgeMac.edge-left .dock.hidden-strip { transform: translateX(-110px); }
+.dock.dragging { transition: none !important; cursor: grabbing; }
+.dock.detached { transform: scale(1.04); box-shadow: 0 32px 84px rgba(0,0,0,.68), 0 0 0 1px rgba(79,209,255,.32); border-radius: 28px !important; }
+.dock .drag-handle { width: 26px; height: 3.5px; border-radius: 99px; background: rgba(255,255,255,.28); margin-bottom: 1px; transition: background .2s, width .2s; }
+.dock:hover .drag-handle, .dock.dragging .drag-handle { background: rgba(255,255,255,.55); width: 32px; }
+.dock.style-pill { border-radius: 42px; background: rgba(24,26,34,.68); border-color: rgba(255,255,255,.18); box-shadow: 0 24px 64px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.16); }
+.dock.style-obsidian { border-radius: 24px; background: rgba(6,6,8,.94); border-color: rgba(255,255,255,.11); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 24px 64px rgba(0,0,0,.68); }
+.dock.style-rail { width: 58px; border-radius: 20px; padding: 10px 0; gap: 9px; background: rgba(18,18,22,.82); border-color: rgba(255,255,255,.12); }
+.dock.style-rail .dring { width: 36px; height: 36px; }
+.dock.style-rail .dring::before { padding: 3px; }
+.dock.style-rail .dring span { width: 22px; height: 22px; border-radius: 6px; font-size: 9px; }
+.dock.style-rail small { display: none; }
+.dock.style-rail .tm { font-size: 10.5px; padding: 4px 6px; }
+.open .edge-hair { opacity: 0; animation: none; pointer-events: none; }
+.dock .tm { font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 99px; background: rgba(0,0,0,.42); font-variant-numeric: tabular-nums; }
+.dring { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; position: relative; cursor: pointer; transition: transform .35s var(--spring); }
+.dring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; padding: 3.2px; background: conic-gradient(var(--c) calc(var(--p) * 1%), rgba(255,255,255,.12) 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.dring span { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; }
+.dring span { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-size: 9.5px; font-weight: 700; color: #fff; }
 .dring:hover, .dring.hot { transform: scale(1.1); }
-.dock small { display: block; text-align: center; font-size: 10.5px; color: var(--text-2); margin-top: -8px; font-variant-numeric: tabular-nums; }
-.dcard { position: absolute; right: 112px; width: 300px; padding: 18px; border-radius: 22px; z-index: 5; opacity: 0; transform: translateX(16px) scale(.96); transform-origin: right center; pointer-events: none; transition: opacity .3s var(--ease), transform .5s var(--spring), top .45s var(--spring);
-  background: rgba(28,28,34,.7); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
-.dcard.on { opacity: 1; transform: none; }
+.dock small { display: block; text-align: center; font-size: 9.5px; color: var(--text-2); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.dcard { position: absolute; right: 112px; width: 300px; padding: 18px; border-radius: 22px; z-index: 6; opacity: 0; transform: translateX(16px) scale(.96); transform-origin: right center; pointer-events: none; transition: opacity .28s var(--ease), transform .45s var(--spring), top .4s var(--spring);
+  background: rgba(28,28,34,.78); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+#edgeMac.edge-left .dcard { right: auto; left: 112px; transform: translateX(-16px) scale(.96); transform-origin: left center; }
+.dcard.on { opacity: 1; transform: none !important; }
 .dcard .h { display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 16px; }
 .dcard .h .ic { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
 .dcard .row { margin-top: 14px; font-size: 13px; color: var(--text-2); }
@@ -364,8 +384,9 @@ input[type=range]:focus-visible { box-shadow: 0 0 0 3px rgba(79,209,255,.4); }
 .dcard .row b { color: var(--blue); font-variant-numeric: tabular-nums; }
 .dcard .ubar { height: 6px; border-radius: 3px; background: #2a2a2d; overflow: hidden; }
 .dcard .ubar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #3b82f6, #60a5fa); transition: width .6s var(--ease); }
-.edge-tip { position: absolute; right: 30px; top: 400px; font-size: 13px; color: var(--text-2); display: flex; gap: 8px; align-items: center; transition: opacity .4s; z-index: 4; }
-.open .edge-tip { opacity: 0; }
+.edge-tip { position: absolute; right: 112px; top: 472px; font-size: 13px; color: var(--text-2); display: flex; gap: 8px; align-items: center; transition: opacity .4s; z-index: 4; pointer-events: none; }
+#edgeMac.edge-left .edge-tip { right: auto; left: 112px; }
+.edge-tip.gone { opacity: 0; }
 .edge-tip svg { width: 16px; height: 16px; animation: nudge 1.6s var(--ease) infinite; }
 @keyframes nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
 .edge-wins .win:nth-child(1) { left: 60px; top: 90px; width: 520px; height: 340px; }
@@ -472,6 +493,7 @@ footer a:hover { color: var(--text); }
   .seg { max-width: 100%; }
   .seg button { padding: 7px 12px; font-size: 13px; white-space: normal; text-align: center; }
   .seg.small button { padding: 6px 9px; font-size: 12px; }
+  .dl-pill { border-radius: 16px; padding: 8px 14px; font-size: 12.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation: none !important; }
@@ -488,6 +510,7 @@ footer a:hover { color: var(--text); }
       <a href="#story"><span lang="en">Island</span><span lang="zh">专注岛</span></a>
       <a href="#timer"><span lang="en">Timer</span><span lang="zh">计时器</span></a>
       <a href="#usage"><span lang="en">AI usage</span><span lang="zh">AI 用量</span></a>
+      <a href="#edge"><span lang="en">Sidebar</span><span lang="zh">侧边栏</span></a>
       <a href="#ledger"><span lang="en">Ledger</span><span lang="zh">账本</span></a>
       <a href="#privacy"><span lang="en">Privacy</span><span lang="zh">隐私</span></a>
       <a class="gh" data-repo href="#">GitHub</a>
@@ -535,7 +558,7 @@ footer a:hover { color: var(--text); }
     <a class="btn btn-primary" data-repo data-path="/releases/latest" data-download href="#"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg><span lang="en">Download</span><span lang="zh">下载</span></a>
     <a class="btn btn-ghost" data-repo href="#"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg><span lang="en">View on GitHub</span><span lang="zh">在 GitHub 查看</span></a>
   </div>
-  <p class="meta dl-hint dl-hint-mac reveal in d2" data-dl-hint="mac" hidden><span class="dl-pill"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><path d="M12 7.6v.1"/></svg><span class="dl-pill-t"><span lang="en"><span class="nw">First launch:</span> <span class="nw">System Settings ›</span> <span class="nw">Privacy &amp; Security ›</span> <span class="nw">Open Anyway</span></span><span lang="zh"><span class="nw">第一次打开：系统设置 ›</span> <span class="nw">隐私与安全性 ›</span> <span class="nw">仍要打开</span></span></span></span></p>
+  <p class="meta dl-hint dl-hint-mac reveal in d2" data-dl-hint="mac" hidden><span class="dl-pill"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><path d="M12 7.6v.1"/></svg><span class="dl-pill-t"><span lang="en"><span class="nw">First launch: System Settings</span> <span class="sep">›</span> <span class="nw">Privacy &amp; Security</span> <span class="sep">›</span> <strong class="nw">Open Anyway</strong></span><span lang="zh"><span class="nw">第一次打开：系统设置</span> <span class="sep">›</span> <span class="nw">隐私与安全性</span> <span class="sep">›</span> <strong class="nw">仍要打开</strong></span></span></span></p>
   </div>
   <p class="meta dl-hint reveal in d2" data-dl-hint="other" hidden><span lang="en">macOS only · Download opens the release page on GitHub</span><span lang="zh">仅限 macOS · 「下载」会打开 GitHub 发布页</span></p>
   <p class="meta meta-fine reveal in d3"><span lang="en"><span class="nw">Free and open source ·</span> <span class="nw">MIT ·</span> <span class="nw">macOS 14 Sonoma or later</span></span><span lang="zh"><span class="nw">免费开源 ·</span> <span class="nw">MIT 许可 ·</span> <span class="nw">需要 macOS 14 Sonoma 或更新版本</span></span></p>
@@ -591,8 +614,8 @@ footer a:hover { color: var(--text); }
           </div>
           <div class="cap">
             <div class="eyebrow"><span lang="en">Plays well with others</span><span lang="zh">和平共处</span></div>
-            <h2><span lang="en">Music starts? It steps aside.</span><span lang="zh">音乐响起？它自动让位。</span></h2>
-            <p class="sub"><span lang="en">When the system shows what’s playing, Tokenisle shrinks into a bubble right beside it. No fighting for the notch.</span><span lang="zh">系统显示正在播放时，Tokenisle 缩成旁边的一颗小圆泡，不跟系统抢刘海。</span></p>
+            <h2><span lang="en">Music, calls, full-screen? Always visible.</span><span lang="zh">音乐、来电、全屏？从不冲突。</span></h2>
+            <p class="sub"><span lang="en">When music plays or an opt-in iPhone Live Activity appears, Tokenisle steps aside into a smart side bubble — and in Full-Screen Spaces it stays crisp above the black bar.</span><span lang="zh">系统播放音乐或出现可选 iPhone 实时活动时，它自动让位成侧边小圆泡；切到全屏空间也能稳稳显示在顶部黑条之上。</span></p>
           </div>
           <div class="cap">
             <div class="eyebrow"><span lang="en">Busy notch</span><span lang="zh">刘海很忙时</span></div>
@@ -739,8 +762,17 @@ footer a:hover { color: var(--text); }
   <div class="wrap">
     <div class="center reveal">
       <div class="eyebrow"><span lang="en">Screen-edge panel</span><span lang="zh">屏幕边缘面板</span></div>
-      <h2><span lang="en">Out of the way. Always in reach.</span><span lang="zh">不碍事，随手可及。</span></h2>
-      <p class="sub"><span lang="en">A slim glass panel folds into a hairline at the edge of your screen. Move your pointer there — yes, on this page — and hover a ring for the details.</span><span lang="zh">一条玻璃面板平时收成屏幕边上的一道细线。把鼠标移过去——就在这个页面上试——再停在圆环上看详细数字。</span></p>
+      <h2><span lang="en">Drag it anywhere. Five styles.</span><span lang="zh">随手拖动停靠，五种样式。</span></h2>
+      <p class="sub"><span lang="en">Grab the sidebar to slide it up or down, peel it inward to float, or flick it across to the opposite screen edge — right here on this page. Hover any ring for details.</span><span lang="zh">直接按住侧边栏上下拖动、向内拉脱变悬浮胶囊，或甩向屏幕另一侧边缘——就在这个页面上试。停在任意圆环上还能看详情。</span></p>
+    </div>
+    <div class="edge-ctl reveal d1">
+      <div class="seg small" role="group" aria-label="Sidebar style" id="edgeStyle">
+        <button type="button" data-style="glass" aria-pressed="true"><span lang="en">Glass Dock</span><span lang="zh">玻璃停靠栏</span></button>
+        <button type="button" data-style="pill" aria-pressed="false"><span lang="en">Floating Pill</span><span lang="zh">液态胶囊</span></button>
+        <button type="button" data-style="obsidian" aria-pressed="false"><span lang="en">Obsidian</span><span lang="zh">曜石极简</span></button>
+        <button type="button" data-style="rail" aria-pressed="false"><span lang="en">Compact Rail</span><span lang="zh">极简轨</span></button>
+        <button type="button" data-style="strip" aria-pressed="false"><span lang="en">Edge Strip</span><span lang="zh">边缘细条</span></button>
+      </div>
     </div>
     <div class="fit edge-stage-wrap reveal d1" data-fit="edgeMac">
       <div class="mac" id="edgeMac">
@@ -749,9 +781,10 @@ footer a:hover { color: var(--text); }
           <div class="r"><span>◔</span><span>Wi‑Fi</span><span class="clock">Wed 9:41</span></div>
         </div>
         <div class="edge-wins"><div class="win"><i></i><i></i><i></i></div><div class="win"><i></i><i></i><i></i></div></div>
-        <div class="edge-hair"></div>
-        <div class="edge-tip"><span lang="en">Move here</span><span lang="zh">移到这里</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></div>
-        <div class="dock" id="dock"><span class="tm num" id="dockTime">24:13</span></div>
+        <div class="edge-hair" id="edgeHair"></div>
+        <div class="snap-ghost" id="snapGhost"></div>
+        <div class="edge-tip" id="edgeTip"><span lang="en">Drag to move or flick edges</span><span lang="zh">拖住上下移动，或甩向另一侧</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></div>
+        <div class="dock style-glass" id="dock"><div class="drag-handle" aria-hidden="true"></div><span class="tm num" id="dockTime">24:13</span></div>
         <div class="dcard" id="dcard"></div>
       </div>
     </div>
@@ -809,6 +842,9 @@ footer a:hover { color: var(--text); }
       <div class="tile glass spot reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div><h3><span lang="en">Logs, not chats</span><span lang="zh">只看数字，不看对话</span></h3><p><span lang="en">The token ledger keeps model names, times and counts. Never message text.</span><span lang="zh">Token 账本只保留模型名称、时间和数量，从不保存消息内容。</span></p></div>
       <div class="tile glass spot reveal d1"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 12h6"/></svg></div><h3><span lang="en">Off means off</span><span lang="zh">关掉就是真的关掉</span></h3><p><span lang="en">Turn the AI module off and every request, poll and keychain read stops.</span><span lang="zh">关闭 AI 模块后，所有请求、轮询和钥匙串读取都会停止。</span></p></div>
       <div class="tile glass spot reveal d2"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></svg></div><h3><span lang="en">Open source</span><span lang="zh">完全开源</span></h3><p><span lang="en">Pure Swift with zero third-party packages. Read every line.</span><span lang="zh">纯 Swift，没有任何第三方包，每一行都可以检查。</span></p></div>
+      <div class="tile glass spot reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg></div><h3><span lang="en">Whisper-light energy</span><span lang="zh">极低后台能耗</span></h3><p><span lang="en">Lazy-mounted cards and zero idle 120Hz loops keep CPU near 0% and Energy Impact in single digits.</span><span lang="zh">隐藏卡片按需挂载，无多余 120Hz 空转重绘，后台 CPU 接近 0%、能耗保持个位数。</span></p></div>
+      <div class="tile glass spot reveal d1"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="12" cy="12" r="2.5"/></svg></div><h3><span lang="en">Opt-in Live Activity shield</span><span lang="zh">可选实时活动避让</span></h3><p><span lang="en">Off by default. When enabled, reads only the alpha edge of macOS’s MenuBarAgent strip — never user windows.</span><span lang="zh">默认关闭；开启后仅读取系统 MenuBarAgent 顶栏透明边缘，绝不采集任何用户窗口内容。</span></p></div>
+      <div class="tile glass spot reveal d2"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div><h3><span lang="en">Custom focus chimes</span><span lang="zh">可自定义提示音</span></h3><p><span lang="en">Six built-in synthesized focus tones, 14 macOS alerts, or your own audio files with live volume preview.</span><span lang="zh">内置 6 种合成专注乐音与 14 种系统音效，也支持导入本地音频并即时试听调节音量。</span></p></div>
     </div>
   </div>
 </section>
@@ -854,7 +890,7 @@ footer a:hover { color: var(--text); }
 
 <footer>
   <div><span lang="en">Tokenisle is free software under the MIT License.</span><span lang="zh">Tokenisle 是以 MIT 许可发布的免费软件。</span> · <a data-repo href="#">GitHub</a> · <a data-repo data-path="/blob/main/README.md" href="#">README</a> · <a data-repo data-path="/blob/main/SECURITY.md" href="#"><span lang="en">Security</span><span lang="zh">安全</span></a></div>
-  <div><span lang="en">An independent project, not affiliated with or endorsed by Apple, Anthropic, Google, OpenAI or Muse. Product names are trademarks of their owners. The usage monitor relies on undocumented endpoints that may change at any time.</span><span lang="zh">本项目为独立项目，与 Apple、Anthropic、Google、OpenAI、Muse 均无关联，也未获其认可。各产品名称为其所有者的商标。用量监控依赖未公开的接口，随时可能失效。</span></div>
+  <div><span lang="en">An independent project, not affiliated with or endorsed by Apple, Anthropic, Google, OpenAI, xAI or Muse. Product names are trademarks of their owners. The usage monitor relies on undocumented endpoints that may change at any time.</span><span lang="zh">本项目为独立项目，与 Apple、Anthropic、Google、OpenAI、xAI、Muse 均无关联，也未获其认可。各产品名称为其所有者的商标。用量监控依赖未公开的接口，随时可能失效。</span></div>
 </footer>
 
 <script>
@@ -869,6 +905,14 @@ footer a:hover { color: var(--text); }
   const lerp = (a, b, t) => a + (b - a) * t;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fmt = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+  const fmtCompact = s => {
+    s = Math.max(0, Math.round(s));
+    if (s >= 3600) {
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+      return h >= 10 ? `${h}h${String(m).padStart(2, "0")}` : `${h}h${String(m).padStart(2, "0")}m`;
+    }
+    return fmt(s);
+  };
   const root = document.documentElement;
   const zh = () => root.dataset.lang === "zh";
 
@@ -1028,11 +1072,11 @@ footer a:hover { color: var(--text); }
   $("#scGuess").innerHTML = `<span lang="en">${gTxt[0]}</span><span lang="zh">${gTxt[1]}</span>`;
   const ok = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7.5"/></svg>';
   const scFacts = {
-    notch: [["It grows out of both sides of the notch, flush with the menu bar, so nothing hangs down over your windows.", "从刘海两侧长出来，和菜单栏齐平，不会往下挡住窗口。"],
-            ["Left: a small ring in your tag’s colour. Right: the time. The progress runs along the island’s outline, around the notch.", "左边是标签颜色的小圆环，右边是时间；进度沿着专注岛包住刘海的那圈轮廓描出来。"],
+    notch: [["It grows out of both sides of the notch, flush with the menu bar, and stays crisp above macOS’s black bar in Full-Screen Spaces.", "从刘海两侧长出来，和菜单栏齐平，切到全屏空间也能稳稳显示在顶部黑条之上。"],
+            ["Left: a small ring in your tag’s colour. Right: the time — or compact 2h20m format for sessions of 60 minutes or more.", "左边是标签颜色的小圆环，右边是时间——超过 60 分钟时自动切换成紧凑的 2h20m 格式。"],
             ["Click it and a card drops down; its content starts below the notch, so nothing hides behind the camera.", "点一下，卡片往下展开；内容从刘海下方开始，不会被摄像头挡住。"]],
-    plain: [["A small 24pt pill at the top centre of the screen: a tag-coloured dot and the time.", "屏幕顶部正中一颗 24pt 高的小胶囊：标签颜色的圆点 + 时间。"],
-            ["The progress runs around the inside of its edge, in your tag’s colour.", "进度用标签颜色，沿着胶囊内圈描一圈。"],
+    plain: [["A small 24pt pill at the top centre of the screen: a tag-coloured dot and the time (or 2h20m for long sessions).", "屏幕顶部正中一颗 24pt 高的小胶囊：标签颜色的圆点 + 时间（长计时显示为 2h20m）。"],
+            ["The progress runs around the inside of its edge, in your tag’s colour — and stays visible in Full-Screen Spaces.", "进度用标签颜色，沿着胶囊内圈描一圈，在全屏空间中也始终清晰可见。"],
             ["The same click-to-open card. Works on external displays, iMacs and MacBooks without a notch.", "一样可以点开卡片。外接显示器、iMac、没有刘海的 MacBook 都适用。"]],
   };
   // AppleNotchShape / NotchPerimeterProgressShape as an SVG path (open = no closing edge along the top).
@@ -1202,7 +1246,7 @@ footer a:hover { color: var(--text); }
     const run = idx === 3;
     tMode.classList.toggle("run", run);
     tIsl.classList.toggle("on", run);
-    $("#tIslandTime").textContent = fmt(shown);
+    $("#tIslandTime").textContent = fmtCompact(shown);
     setRingP($(".oring", tIsl), 1 - shown / secs);
     $(".mini", tIsl).style.strokeDashoffset = String(100 - (1 - shown / secs) * 100);
     if (run !== playing) {
@@ -1223,7 +1267,7 @@ footer a:hover { color: var(--text); }
       root.style.setProperty("--hp", clamp(y / 600).toFixed(4));
       paintStory(progressOf(story));
       paintTimer(progressOf($("#timer")));
-      const ids = ["story", "timer", "usage", "ledger", "privacy"];
+      const ids = ["story", "timer", "usage", "edge", "ledger", "privacy"];
       let cur = null; ids.forEach(id => { const r = document.getElementById(id).getBoundingClientRect(); if (r.top < innerHeight * .5) cur = id; });
       $$(".nav-links a[href^='#']").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + cur));
     });
@@ -1236,7 +1280,8 @@ footer a:hover { color: var(--text); }
     { n: "AGY", c: "linear-gradient(135deg,#4f8cff,#9b6bff)", g: "AG", d7: 17, reset: "3d5h", k: .7 },
     { n: "Gemini", c: "linear-gradient(135deg,#4f8cff,#e0569b,#f5b400)", g: "Ge", h5: 81, d7: 46, k: .55 },
     { n: "ChatGPT", c: "#10a37f", g: "GP", h5: 12, d7: 29, k: .95 },
-    { n: "Muse", c: "#2f6bff", g: "Mu", d7: 9, reset: "3d5h", k: .6, wide: true },
+    { n: "Muse", c: "#2f6bff", g: "Mu", d7: 9, reset: "3d5h", k: .6 },
+    { n: "Grok Bot", c: "linear-gradient(135deg,#2c2c34,#141418)", g: "GB", h5: 28, d7: 19, k: .85 },
   ];
   const warnSvg = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 1 21h22L12 2zm1 15h-2v-2h2v2zm0-4h-2V9h2v4z"/></svg>';
   const ugrid = $("#ugrid");
@@ -1274,39 +1319,159 @@ footer a:hover { color: var(--text); }
     (function step(now) { usageShown = ease(clamp((now - t0) / 1400)); paintUsage(); if (usageShown < 1) requestAnimationFrame(step); })(t0);
   }), { threshold: .35 }).observe($("#ucards"));
 
-  /* ---------- edge panel ---------- */
-  const edge = $("#edgeMac"), dock = $("#dock"), dcard = $("#dcard");
+  /* ---------- edge panel (5 styles + free-drag across edges) ---------- */
+  const edge = $("#edgeMac"), dock = $("#dock"), dcard = $("#dcard"), edgeHair = $("#edgeHair"), snapGhost = $("#snapGhost"), edgeTip = $("#edgeTip");
   const dockData = [
     { n: "Claude", g: "Cl", c: "#d97757", p: 38, w: [["5h", 38, "2h13m"], ["7d", 24, "3d5h"]] },
     { n: "AGY", g: "AG", c: "#6f7dff", p: 17, w: [["7d", 17, "3d5h"]] },
     { n: "Gemini", g: "Ge", c: "#f59e0b", p: 81, w: [["5h", 81, "1h02m"], ["7d", 46, "4d11h"]] },
     { n: "ChatGPT", g: "GP", c: "#10a37f", p: 12, w: [["5h", 12, "4h40m"], ["7d", 29, "5d2h"]] },
     { n: "Muse", g: "Mu", c: "#2f6bff", p: 9, w: [["7d", 9, "3d5h"]] },
+    { n: "Grok Bot", g: "GB", c: "#2c2c34", p: 28, w: [["5h", 28, "3h18m"], ["7d", 19, "4d6h"]] },
   ];
   dock.insertAdjacentHTML("beforeend", dockData.map((d, i) => `<div><div class="dring" data-i="${i}" style="--c:${d.p >= 75 ? "#f59e0b" : "#3b82f6"};--p:${d.p}"><span style="background:${d.c}">${d.g}</span></div><small>${d.p}%</small></div>`).join(""));
-  let closeT = null, openSet = false;
-  const setOpen = o => { if (o === openSet) return; openSet = o; edge.classList.toggle("open", o); if (!o) dcard.classList.remove("on"); };
+
+  const EDGE_W = 1076, EDGE_H = 520, EDGE_MARGIN = 12;
+  let edgeStyle = "glass", dockSide = "right", dockTop = 46, stripPeek = false, dragging = false;
+
+  function dockWidth() { return edgeStyle === "rail" ? 58 : 84; }
+  function dockHeight() { return dock.offsetHeight || 430; }
+  function clampedTop(t) { return clamp(t, 44, Math.max(44, EDGE_H - dockHeight() - 12)); }
+  function anchoredLeft(side) { return side === "left" ? EDGE_MARGIN : EDGE_W - dockWidth() - EDGE_MARGIN; }
+
+  function layoutEdge() {
+    dockTop = clampedTop(dockTop);
+    edge.classList.toggle("edge-left", dockSide === "left");
+    dock.classList.remove("style-glass", "style-pill", "style-obsidian", "style-rail");
+    dock.classList.add("style-" + (edgeStyle === "strip" ? "glass" : edgeStyle));
+    const showDock = edgeStyle !== "strip" || stripPeek || dragging;
+    dock.classList.toggle("hidden-strip", !showDock);
+    edge.classList.toggle("open", showDock);
+    if (!dragging) {
+      dock.style.left = anchoredLeft(dockSide) + "px";
+      dock.style.top = dockTop + "px";
+      edgeHair.style.top = clamp(dockTop + 50, 48, EDGE_H - 232) + "px";
+    }
+    const cardOffset = dockWidth() + 26;
+    dcard.style.left = dockSide === "left" ? cardOffset + "px" : "auto";
+    dcard.style.right = dockSide === "right" ? cardOffset + "px" : "auto";
+  }
+
   function showCard(i) {
+    if (dragging) return;
     const d = dockData[i], ring = $$(".dring", dock)[i];
     $$(".dring", dock).forEach((r, j) => r.classList.toggle("hot", j === i));
     const used = zh() ? "已用" : "used", resets = zh() ? "后重置" : "resets in";
     dcard.innerHTML = `<div class="h"><span class="ic" style="background:${d.c}">${d.g}</span>${d.n}</div>` + d.w.map(w => `<div class="row"><div><span>${w[0]}</span><b${w[1] >= 75 ? ' style="color:var(--amber)"' : ''}>${used} ${w[1]}%</b></div><div class="ubar"><i style="width:${w[1]}%;${w[1] >= 75 ? "background:linear-gradient(90deg,#f59e0b,#facc15)" : ""}"></i></div><div style="margin-top:6px;color:var(--text-3)">${zh() ? w[2] + " " + resets : resets + " " + w[2]}</div></div>`).join("");
-    const er = edge.getBoundingClientRect(), rr = ring.getBoundingClientRect(), k = er.width / 1076;
-    dcard.style.top = Math.max(50, (rr.top - er.top) / k - 30) + "px";
+    const er = edge.getBoundingClientRect(), rr = ring.getBoundingClientRect(), k = er.width / EDGE_W;
+    dcard.style.top = clamp((rr.top - er.top) / k - 30, 48, EDGE_H - 180) + "px";
     dcard.classList.add("on");
   }
+  function hideCard() { dcard.classList.remove("on"); $$(".dring", dock).forEach(r => r.classList.remove("hot")); }
+
+  $$("#edgeStyle button").forEach(b => b.addEventListener("click", () => {
+    edgeStyle = b.dataset.style;
+    stripPeek = false;
+    $$("#edgeStyle button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    hideCard();
+    layoutEdge();
+  }));
+
+  let closeT = null;
   edge.addEventListener("pointermove", e => {
-    const r = edge.getBoundingClientRect(), k = r.width / 1076, dx = (r.right - e.clientX) / k;
-    if (dx < 110 || (openSet && dx < 200)) { clearTimeout(closeT); setOpen(true); }
-    else { clearTimeout(closeT); closeT = setTimeout(() => setOpen(false), 450); }
+    if (edgeStyle !== "strip" || dragging) return;
+    const r = edge.getBoundingClientRect(), k = r.width / EDGE_W;
+    const dist = dockSide === "right" ? (r.right - e.clientX) / k : (e.clientX - r.left) / k;
+    if (dist < 110 || (stripPeek && dist < 210)) { clearTimeout(closeT); stripPeek = true; layoutEdge(); }
+    else { clearTimeout(closeT); closeT = setTimeout(() => { stripPeek = false; hideCard(); layoutEdge(); }, 420); }
   });
-  edge.addEventListener("pointerleave", () => { clearTimeout(closeT); closeT = setTimeout(() => setOpen(false), 600); });
-  edge.addEventListener("click", e => { if (!e.target.closest(".dring")) setOpen(!openSet); });
-  dock.addEventListener("pointerover", e => { const r = e.target.closest(".dring"); if (r) showCard(+r.dataset.i); });
-  dock.addEventListener("click", e => { const r = e.target.closest(".dring"); if (r) { e.stopPropagation(); showCard(+r.dataset.i); } });
-  dock.addEventListener("pointerleave", () => { dcard.classList.remove("on"); $$(".dring", dock).forEach(r => r.classList.remove("hot")); });
-  // Peek once when the stage comes into view, so people see what it does.
-  new IntersectionObserver((es, o) => es.forEach(e => { if (!e.isIntersecting || reduced) return; o.disconnect(); setTimeout(() => { if (openSet) return; setOpen(true); setTimeout(() => showCard(0), 700); setTimeout(() => { dcard.classList.remove("on"); $$(".dring", dock).forEach(r => r.classList.remove("hot")); }, 2600); setTimeout(() => setOpen(false), 3200); }, 600); }), { threshold: .6 }).observe(edge);
+  edge.addEventListener("pointerleave", () => {
+    if (edgeStyle !== "strip" || dragging) return;
+    clearTimeout(closeT);
+    closeT = setTimeout(() => { stripPeek = false; hideCard(); layoutEdge(); }, 500);
+  });
+
+  dock.addEventListener("pointerover", e => { const r = e.target.closest(".dring"); if (r && !dragging) showCard(+r.dataset.i); });
+  dock.addEventListener("pointerleave", () => { if (!dragging) hideCard(); });
+
+  // Free drag on dock & strip hairline (rubber-band edges, peel-off to float, flick to opposite edge)
+  function startEdgeDrag(e, fromHair) {
+    if (e.button && e.button !== 0) return;
+    e.preventDefault();
+    const er = edge.getBoundingClientRect(), k = er.width / EDGE_W;
+    const startX = e.clientX, startY = e.clientY;
+    const baseLeft = anchoredLeft(dockSide), baseTop = dockTop;
+    let moved = false, lastX = startX, lastT = performance.now(), vx = 0, curLeft = baseLeft, curTop = baseTop;
+    const targetEl = fromHair ? edgeHair : dock;
+    targetEl.setPointerCapture?.(e.pointerId);
+
+    function onMove(ev) {
+      const dx = (ev.clientX - startX) / k, dy = (ev.clientY - startY) / k;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved) {
+        moved = true;
+        dragging = true;
+        stripPeek = true;
+        edgeTip.classList.add("gone");
+        hideCard();
+        dock.classList.add("dragging");
+        layoutEdge();
+      }
+      const now = performance.now(), dt = Math.max(8, now - lastT);
+      vx = ((ev.clientX - lastX) / k) / (dt / 1000);
+      lastX = ev.clientX; lastT = now;
+
+      // Rubber-band vertical overscroll
+      const rawTop = baseTop + dy, minT = 44, maxT = Math.max(44, EDGE_H - dockHeight() - 12);
+      curTop = rawTop < minT ? minT - (minT - rawTop) * 0.28 : (rawTop > maxT ? maxT + (rawTop - maxT) * 0.28 : rawTop);
+
+      // Horizontal peel-off past 56px from anchored edge
+      const rawLeft = clamp(baseLeft + dx, EDGE_MARGIN - 12, EDGE_W - dockWidth() - EDGE_MARGIN + 12);
+      const inwardDist = dockSide === "right" ? (baseLeft - rawLeft) : (rawLeft - baseLeft);
+      const detached = inwardDist > 56;
+      dock.classList.toggle("detached", detached);
+      curLeft = detached ? rawLeft : baseLeft + (rawLeft - baseLeft) * 0.35;
+      dock.style.left = curLeft + "px";
+      dock.style.top = curTop + "px";
+
+      const targetSide = (curLeft + dockWidth() / 2 + vx * 0.14) < EDGE_W / 2 ? "left" : "right";
+      snapGhost.className = "snap-ghost " + targetSide + (detached ? " on" : "");
+    }
+
+    function onUp() {
+      removeEventListener("pointermove", onMove);
+      removeEventListener("pointerup", onUp);
+      removeEventListener("pointercancel", onUp);
+      snapGhost.className = "snap-ghost";
+      dock.classList.remove("dragging", "detached");
+      if (moved) {
+        const projectedX = curLeft + dockWidth() / 2 + vx * 0.16;
+        dockSide = projectedX < EDGE_W / 2 ? "left" : "right";
+        dockTop = clampedTop(curTop);
+        dragging = false;
+        layoutEdge();
+      } else {
+        dragging = false;
+        const r = e.target.closest?.(".dring");
+        if (r) showCard(+r.dataset.i);
+        else if (fromHair) { stripPeek = !stripPeek; layoutEdge(); }
+      }
+    }
+    addEventListener("pointermove", onMove);
+    addEventListener("pointerup", onUp);
+    addEventListener("pointercancel", onUp);
+  }
+  dock.addEventListener("pointerdown", e => startEdgeDrag(e, false));
+  edgeHair.addEventListener("pointerdown", e => startEdgeDrag(e, true));
+
+  layoutEdge();
+  // Brief hover hint on first view
+  new IntersectionObserver((es, o) => es.forEach(e => {
+    if (!e.isIntersecting || reduced) return;
+    o.disconnect();
+    setTimeout(() => { if (!dragging && edgeStyle !== "strip") showCard(0); }, 650);
+    setTimeout(() => { if (!dragging) hideCard(); }, 2500);
+  }), { threshold: .55 }).observe(edge);
 
   /* ---------- ledger ---------- */
   const L = {
