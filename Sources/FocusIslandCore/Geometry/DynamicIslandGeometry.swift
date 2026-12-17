@@ -207,8 +207,9 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
     /// centered in its ear, keeps ~5pt clear of both the notch and the outline instead of
     /// sitting ~3pt from the notch.
     public static let legacyNotchEarWidthTimer: CGFloat = 44
-    /// Usage-only mode shows a platform name and a percentage, which needs more room.
-    public static let legacyNotchEarWidthUsage: CGFloat = 86
+    /// Usage-only mode shows a ring + platform logo on the left ear and a percentage on the
+    /// right ear, keeping both ears compact and symmetric around the hardware notch.
+    public static let legacyNotchEarWidthUsage: CGFloat = 48
 
     /// Width of each ear beside the hardware notch. Both ears are the same width.
     public static func legacyNotchEarWidth(usageOnly: Bool) -> CGFloat {
@@ -243,7 +244,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
 
     /// Compact no-cutout mini-pill dimensions for external displays and non-notched Macs (<= 28pt tall).
     public static let noCutoutPillWidthTimer: CGFloat = 98
-    public static let noCutoutPillWidthUsage: CGFloat = 114
+    public static let noCutoutPillWidthUsage: CGFloat = 88
     public static let noCutoutPillHeight: CGFloat = 24
     public static let noCutoutTopInset: CGFloat = 2
 
@@ -260,9 +261,10 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
                 height: Self.noCutoutPillHeight
             )
         }
+        let leftWing = Self.primaryLeftWing(usageOnly: usageOnly)
         let rightWing = Self.primaryRightWing(usageOnly: usageOnly)
         return CGSize(
-            width: cutoutWidth + Self.primaryLeftWing + rightWing,
+            width: cutoutWidth + leftWing + rightWing,
             height: Self.primaryPillHeight
         )
     }
@@ -278,19 +280,30 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
     /// cutout. A short wing for the tag dot on the left, a longer one for the time on the right,
     /// with matching breathing room inside both rounded caps.
     public static let primaryLeftWing: CGFloat = 28
+    /// Usage-only mode shows a ring + platform logo on the left wing (`46pt`), matching the
+    /// `46pt` right wing so the pill sits dead-center over the camera cutout.
+    public static let primaryLeftWingUsage: CGFloat = 46
     /// 28 + 59 + 46 = 133pt, the Music island's width (its own wings are 38.75 / 35.25pt, too
     /// narrow on the right for the time, so this pill sits 11pt further right).
     public static let primaryRightWing: CGFloat = 46
-    /// Usage-only mode shows a platform name and a percentage ("GrokBot 10%"), which needs more room.
-    public static let primaryRightWingUsage: CGFloat = 66
+    /// Usage-only mode shows only the percentage on the right wing (`46pt`), mirroring the left.
+    public static let primaryRightWingUsage: CGFloat = 46
+
+    public static func primaryLeftWing(usageOnly: Bool) -> CGFloat {
+        usageOnly ? primaryLeftWingUsage : primaryLeftWing
+    }
 
     public static func primaryRightWing(usageOnly: Bool) -> CGFloat {
         usageOnly ? primaryRightWingUsage : primaryRightWing
     }
 
-    /// The pill is not centered on the cutout: its right wing is longer than its left.
-    public static func primaryOffsetX(rightWing: CGFloat = primaryRightWing) -> CGFloat {
-        (rightWing - primaryLeftWing) * 0.5
+    /// The pill shifts horizontally by half the difference between its right and left wings.
+    /// In timer mode (`28` vs `46`), it shifts `+9pt` right; in usage-only mode (`46` vs `46`), `0pt`.
+    public static func primaryOffsetX(
+        leftWing: CGFloat = primaryLeftWing,
+        rightWing: CGFloat = primaryRightWing
+    ) -> CGFloat {
+        (rightWing - leftWing) * 0.5
     }
 
     public static let compactCardWidth: CGFloat = 336
@@ -446,6 +459,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
     /// Horizontal center of the collapsed shape relative to the cutout center.
     public static func collapsedOffsetX(
         slotMode: IslandSlotMode,
+        primaryLeftWing: CGFloat = DynamicIslandGeometry.primaryLeftWing,
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
         presentationStyle: IslandPresentationStyle = .floatingPill,
         cutoutStyle: CutoutStyle = .dynamicIsland,
@@ -463,7 +477,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             return 0
         }
         switch slotMode {
-        case .centerPrimary: return primaryOffsetX(rightWing: primaryRightWing)
+        case .centerPrimary: return primaryOffsetX(leftWing: primaryLeftWing, rightWing: primaryRightWing)
         case .rightSecondaryMusic, .rightYieldBubble: return rightBubbleMusicOffsetX
         case .rightSecondaryCamera: return rightBubbleCameraOffsetX
         case .leftCompactPill: return leftCompactOffsetX
@@ -529,6 +543,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         slotMode: IslandSlotMode,
         panelSize: CGSize,
         collapsedSize: CGSize = CGSize(width: 135, height: DynamicIslandGeometry.primaryPillHeight),
+        primaryLeftWing: CGFloat = DynamicIslandGeometry.primaryLeftWing,
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
         yieldBubbleOffsetX: CGFloat? = nil,
         expandedHeight: CGFloat = DynamicIslandGeometry.expandedCardSize.height,
@@ -579,7 +594,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             let bottomMargin: CGFloat = presentationStyle == .legacyNotch ? 0 : m
             let h = top + drawn.height + bottomMargin
             return CGRect(
-                x: midX + collapsedOffsetX(slotMode: slotMode, primaryRightWing: primaryRightWing, presentationStyle: presentationStyle, cutoutStyle: cutoutStyle, yieldBubbleOffsetX: yieldBubbleOffsetX) - w * 0.5,
+                x: midX + collapsedOffsetX(slotMode: slotMode, primaryLeftWing: primaryLeftWing, primaryRightWing: primaryRightWing, presentationStyle: presentationStyle, cutoutStyle: cutoutStyle, yieldBubbleOffsetX: yieldBubbleOffsetX) - w * 0.5,
                 y: panelSize.height - h,
                 width: w,
                 height: h
@@ -594,6 +609,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         slotMode: IslandSlotMode,
         panelSize: CGSize,
         collapsedSize: CGSize = CGSize(width: 135, height: DynamicIslandGeometry.primaryPillHeight),
+        primaryLeftWing: CGFloat = DynamicIslandGeometry.primaryLeftWing,
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
         yieldBubbleOffsetX: CGFloat? = nil,
         expandedHeight: CGFloat = DynamicIslandGeometry.expandedCardSize.height,
@@ -608,6 +624,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             slotMode: slotMode,
             panelSize: panelSize,
             collapsedSize: collapsedSize,
+            primaryLeftWing: primaryLeftWing,
             primaryRightWing: primaryRightWing,
             yieldBubbleOffsetX: yieldBubbleOffsetX,
             expandedHeight: expandedHeight,
@@ -623,6 +640,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
             slotMode: slotMode,
             panelSize: panelSize,
             collapsedSize: collapsedSize,
+            primaryLeftWing: primaryLeftWing,
             primaryRightWing: primaryRightWing,
             yieldBubbleOffsetX: yieldBubbleOffsetX,
             expandedHeight: expandedHeight,

@@ -6,7 +6,7 @@ import Foundation
 /// `fallback` is only used when there is no bundle Info.plist (`swift run`). It must equal
 /// `VERSION`; both the test runner and `build_app.sh` refuse to pass when they differ.
 public enum AppVersion {
-    public static let fallback = "1.3.0"
+    public static let fallback = "1.3.1"
 
     /// `CFBundleShortVersionString` of the running bundle, or `fallback`.
     public static var current: String {

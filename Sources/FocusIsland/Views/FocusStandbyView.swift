@@ -26,6 +26,8 @@ struct FocusStandbyView: View {
     let onToggleDimOtherScreens: () -> Void
 
     @Namespace private var stylePillNS
+    @Namespace private var usageModePillNS
+    @StateObject private var usageBoardReorder = PlatformReorderState()
     @State private var dialLiveTurns: Double? = nil
     @State private var dialTurn: Int = 0
     @State private var dialLastAngle: Double? = nil
@@ -47,6 +49,10 @@ struct FocusStandbyView: View {
 
     private var standbyStyle: FocusStandbyStyle {
         themeManager.surfaces.standbyStyle
+    }
+
+    private var isUsageOnlyStandby: Bool {
+        !themeManager.surfaces.showTimerModule
     }
 
     private var showUsageStrip: Bool {
@@ -91,42 +97,71 @@ struct FocusStandbyView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                VStack(spacing: 0) {
-                    topHUD
-                        .padding(.top, topSafeInset + 16)
-                        .padding(.horizontal, 36)
-                        .opacity(effectiveChromeVisible ? 1.0 : 0.0)
-                        .animation(.easeOut(duration: 0.28), value: effectiveChromeVisible)
+                if isUsageOnlyStandby {
+                    VStack(spacing: 0) {
+                        usageStandbyTopHUD
+                            .padding(.top, topSafeInset + 16)
+                            .padding(.horizontal, 36)
+                            .opacity(effectiveChromeVisible ? 1.0 : 0.0)
+                            .animation(.easeOut(duration: 0.28), value: effectiveChromeVisible)
 
-                    Spacer(minLength: 20)
+                        Spacer(minLength: 14)
 
-                    // Centerpiece clock or in-fullscreen completion card
-                    if let completion = timerStore.activeCompletionInfo {
-                        completionOverlay(completion)
-                            .transition(.opacity.combined(with: .scale(scale: 0.95)))
-                    } else {
-                        clockStage(width: geo.size.width)
-                    }
+                        usageBoardStage(size: geo.size)
 
-                    Spacer(minLength: 20)
+                        Spacer(minLength: 10)
 
-                    VStack(spacing: 18) {
-                        if timerStore.activeCompletionInfo == nil {
-                            bottomControls
-                                .opacity(effectiveChromeVisible ? 1.0 : 0.0)
-                                .animation(.easeOut(duration: 0.28), value: effectiveChromeVisible)
-                        }
-
-                        if showUsageStrip {
-                            usageStrip
-                                .saturation(effectiveChromeVisible ? 0.94 : 0.28)
-                                .opacity(effectiveChromeVisible ? 0.96 : 0.48)
-                                .animation(.easeOut(duration: 0.45), value: effectiveChromeVisible)
+                        if themeManager.surfaces.enabledOrderedPlatforms.count > 1 {
+                            Text(t("按住拖动卡片可互换排序 · 同步所有界面", "Drag cards to reorder · syncs across Tokenisle"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.38))
+                                .opacity(effectiveChromeVisible && usageBoardReorder.dragging == nil ? 1.0 : 0.0)
+                                .animation(.easeOut(duration: 0.25), value: effectiveChromeVisible)
+                                .animation(.easeOut(duration: 0.18), value: usageBoardReorder.dragging == nil)
+                                .padding(.bottom, 22)
+                        } else {
+                            Spacer(minLength: 26)
                         }
                     }
-                    .padding(.bottom, 34)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 0) {
+                        topHUD
+                            .padding(.top, topSafeInset + 16)
+                            .padding(.horizontal, 36)
+                            .opacity(effectiveChromeVisible ? 1.0 : 0.0)
+                            .animation(.easeOut(duration: 0.28), value: effectiveChromeVisible)
+
+                        Spacer(minLength: 20)
+
+                        // Centerpiece clock or in-fullscreen completion card
+                        if let completion = timerStore.activeCompletionInfo {
+                            completionOverlay(completion)
+                                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                        } else {
+                            clockStage(width: geo.size.width)
+                        }
+
+                        Spacer(minLength: 20)
+
+                        VStack(spacing: 18) {
+                            if timerStore.activeCompletionInfo == nil {
+                                bottomControls
+                                    .opacity(effectiveChromeVisible ? 1.0 : 0.0)
+                                    .animation(.easeOut(duration: 0.28), value: effectiveChromeVisible)
+                            }
+
+                            if showUsageStrip {
+                                usageStrip
+                                    .saturation(effectiveChromeVisible ? 0.94 : 0.28)
+                                    .opacity(effectiveChromeVisible ? 0.96 : 0.48)
+                                    .animation(.easeOut(duration: 0.45), value: effectiveChromeVisible)
+                            }
+                        }
+                        .padding(.bottom, 34)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 // Custom frosted-glass tag & mode picker popover
                 if vm.showTagPicker {
@@ -370,6 +405,447 @@ struct FocusStandbyView: View {
         .padding(4)
         .frame(height: 46)
         .background(standbyGlassPill(highlighted: false, accent: .white))
+    }
+
+    // MARK: - AI-Only Panoramic Ring Board HUD & Stage
+
+    private var usageStandbyAccent: Color {
+        themeManager.activePalette.glow.color
+    }
+
+    private var usageStandbyTopHUD: some View {
+        ZStack {
+            usageDisplayModeSwitcherPill
+
+            HStack(spacing: 12) {
+                // Left: AI Quota Board title + live relative update time
+                HStack(spacing: 10) {
+                    Image(systemName: "gauge.with.dots.needle.67percent")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(usageStandbyAccent)
+                    Text(t("AI 用量看板", "AI Quota Board"))
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.95))
+
+                    if effectiveChromeVisible, let updated = usageCoordinator.lastUpdatedAt {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.20))
+                            .frame(width: 1, height: 15)
+
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            Text(UsageCoordinator.updatedAgoText(since: updated, now: context.date, language: lang))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.62))
+                        }
+                    }
+                }
+                .padding(.horizontal, 18)
+                .frame(height: 46)
+                .background(standbyGlassPill(highlighted: false, accent: usageStandbyAccent))
+
+                Spacer()
+
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await usageCoordinator.refreshAll() }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 13, weight: .semibold))
+                                .rotationEffect(.degrees(usageCoordinator.isRefreshing ? 360 : 0))
+                                .animation(
+                                    usageCoordinator.isRefreshing
+                                        ? .linear(duration: 0.9).repeatForever(autoreverses: false)
+                                        : .default,
+                                    value: usageCoordinator.isRefreshing
+                                )
+                            Text(t("刷新", "Refresh"))
+                                .font(.system(size: 13.5, weight: .medium))
+                        }
+                        .foregroundStyle(.white.opacity(0.90))
+                        .padding(.horizontal, 16)
+                        .frame(height: 46)
+                        .background(standbyGlassPill(highlighted: usageCoordinator.isRefreshing, accent: usageStandbyAccent))
+                    }
+                    .buttonStyle(StandbyPillButtonStyle())
+                    .help(t("刷新全部 AI 配额 (R)", "Refresh AI Usage (R)"))
+
+                    if vm.hasMultipleScreens {
+                        hudActionPill(
+                            icon: themeManager.surfaces.standbyDimOtherScreens ? "display.2" : "rectangle.on.rectangle",
+                            title: t("遮黑副屏", "Dim Displays"),
+                            active: themeManager.surfaces.standbyDimOtherScreens,
+                            helpText: t("遮黑其他屏幕 (B)", "Dim Other Screens (B)")
+                        ) {
+                            onToggleDimOtherScreens()
+                        }
+                    }
+
+                    HStack(spacing: 7) {
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(usageStandbyAccent.opacity(0.95))
+                        Text(t("常亮", "Awake"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.76))
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 46)
+                    .background(standbyGlassPill(highlighted: false, accent: usageStandbyAccent))
+                    .help(t("全屏期间自动保持屏幕常亮", "Display stays awake during Full-Screen mode"))
+
+                    Button(action: onExit) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12.5, weight: .bold))
+                            Text(t("退出", "Exit"))
+                                .font(.system(size: 14, weight: .semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.94))
+                        .padding(.horizontal, 20)
+                        .frame(height: 46)
+                        .background(standbyGlassPill(highlighted: true, accent: .white))
+                    }
+                    .buttonStyle(StandbyPillButtonStyle())
+                    .help(exitHelpText)
+                }
+            }
+        }
+    }
+
+    private var usageDisplayModeSwitcherPill: some View {
+        let mode = themeManager.surfaces.usageDisplayMode
+        let options: [(UsageDisplayMode, String, String)] = [
+            (.used, "chart.pie.fill", t("已用", "Used")),
+            (.remaining, "battery.75percent", t("剩余", "Left"))
+        ]
+        return HStack(spacing: 4) {
+            ForEach(options, id: \.0) { item, icon, title in
+                let selected = mode == item
+                Button {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                        themeManager.surfaces.usageDisplayMode = item
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: icon)
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(title)
+                            .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                    }
+                    .foregroundStyle(selected ? Color.white : Color.white.opacity(0.58))
+                    .padding(.horizontal, 18)
+                    .frame(height: 38)
+                    .background {
+                        if selected {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.22), Color.white.opacity(0.12)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
+                                )
+                                .matchedGeometryEffect(id: "standbyUsageModeThumb", in: usageModePillNS)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .frame(height: 46)
+        .background(standbyGlassPill(highlighted: false, accent: .white))
+        .help(t("切换已用 / 剩余比例 (M)", "Toggle Used / Remaining % (M)"))
+    }
+
+    @ViewBuilder
+    private func usageBoardStage(size: CGSize) -> some View {
+        let enabled = themeManager.surfaces.enabledOrderedPlatforms
+        if enabled.isEmpty {
+            VStack(spacing: 12) {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .font(.system(size: 36, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                Text(t("未启用任何 AI 平台", "No AI platforms enabled"))
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.84))
+            }
+            .padding(.horizontal, 40)
+            .padding(.vertical, 32)
+            .background(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                    )
+            )
+        } else {
+            let rowCounts = StandbyBoardLayout.rowCounts(for: enabled.count)
+            let maxCols = rowCounts.max() ?? 1
+            let rowCount = max(rowCounts.count, 1)
+
+            let horizontalPad: CGFloat = 64
+            let verticalChromeBudget: CGFloat = topSafeInset + 132
+            let availW = max(360, size.width - horizontalPad)
+            let availH = max(280, size.height - verticalChromeBudget)
+            let colSpacing: CGFloat = rowCount == 1 ? 26 : 20
+            let rowSpacing: CGFloat = 20
+
+            let maxCardW = min(rowCount == 1 ? 292 : 264, (availW - colSpacing * CGFloat(max(0, maxCols - 1))) / CGFloat(maxCols))
+            let cardW = max(190, maxCardW)
+            let maxCardH = min(rowCount == 1 ? 328 : 262, (availH - rowSpacing * CGFloat(max(0, rowCount - 1))) / CGFloat(rowCount))
+            let cardH = max(206, maxCardH)
+            let ringDiameter = min(max(86, cardH * 0.45), cardW * 0.56)
+
+            let cardSize = CGSize(width: cardW, height: cardH)
+
+            StandbyBoardGridLayout(
+                cardSize: cardSize,
+                colSpacing: colSpacing,
+                rowSpacing: rowSpacing
+            ) {
+                ForEach(enabled, id: \.self) { platform in
+                    standbyUsageRingCard(
+                        for: platform,
+                        width: cardW,
+                        height: cardH,
+                        ringDiameter: ringDiameter
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .modifier(
+                        PlatformReorderModifier(
+                            platform: platform,
+                            state: usageBoardReorder,
+                            themeManager: themeManager,
+                            space: "standbyUsageBoard"
+                        )
+                    )
+                }
+            }
+            .coordinateSpace(name: "standbyUsageBoard")
+            .onPreferenceChange(PlatformFramesKey.self) {
+                if usageBoardReorder.frames != $0 { usageBoardReorder.frames = $0 }
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
+    @ViewBuilder
+    private func standbyUsageRingCard(
+        for platform: AIPlatform,
+        width: CGFloat,
+        height: CGFloat,
+        ringDiameter: CGFloat
+    ) -> some View {
+        let snap = usageCoordinator.snapshot(for: platform)
+        let thresholds = themeManager.surfaces.thresholds(for: platform)
+        let mode = themeManager.surfaces.usageDisplayMode
+        let alert = snap.alertLevel(using: thresholds)
+        let brand = brandColor(for: platform)
+        let ringColor: Color = {
+            switch alert {
+            case .normal: return brand
+            case .warning: return Color(hex: "#FBBF24")
+            case .critical: return Color(hex: "#F87171")
+            }
+        }()
+        let headlinePercent = snap.headlinePercent(warningThreshold: thresholds.warningPercent)
+        let fraction = snap.state.isConnected ? mode.displayedFraction(forUsedPercent: headlinePercent) : 0
+        let strokeWidth: CGFloat = ringDiameter >= 120 ? 10 : 8.5
+        let percentFontSize: CGFloat = min(40, max(26, ringDiameter * 0.27))
+
+        VStack(spacing: height >= 260 ? 16 : 11) {
+            ZStack {
+                // Concentric low-opacity halo ring (pure vector, zero expensive blur shadow)
+                if snap.state.isConnected {
+                    Circle()
+                        .stroke(ringColor.opacity(alert == .normal ? 0.10 : 0.22), lineWidth: strokeWidth + 8)
+                }
+
+                Circle()
+                    .stroke(Color.white.opacity(0.10), lineWidth: strokeWidth)
+
+                if snap.state.isConnected, fraction > 0.002 {
+                    Circle()
+                        .trim(from: 0, to: fraction)
+                        .stroke(
+                            AngularGradient(
+                                colors: [ringColor.opacity(0.85), ringColor, ringColor.opacity(0.95)],
+                                center: .center,
+                                startAngle: .degrees(-90),
+                                endAngle: .degrees(270)
+                            ),
+                            style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: fraction)
+                }
+
+                switch snap.state {
+                case .connected:
+                    VStack(spacing: 2) {
+                        Text(mode.formattedPercent(forUsedPercent: headlinePercent, language: lang))
+                            .font(.system(size: percentFontSize, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(alert == .normal ? Color.white.opacity(0.96) : ringColor)
+                        Text(mode == .used ? t("已用", "USED") : t("剩余", "LEFT"))
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .tracking(0.8)
+                            .foregroundStyle(.white.opacity(0.46))
+                    }
+                    .padding(.horizontal, 12)
+                case .loading:
+                    VStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(.white.opacity(0.75))
+                        Text(t("读取中", "Loading"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                case .needsAuth:
+                    VStack(spacing: 5) {
+                        Image(systemName: "link")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.52))
+                        Text(t("未连接", "Not linked"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.52))
+                    }
+                case .error:
+                    Button {
+                        Task { await usageCoordinator.refresh(platform) }
+                    } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.orange)
+                            Text(t("点击重试", "Retry"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(width: ringDiameter, height: ringDiameter)
+
+            HStack(spacing: 7) {
+                PlatformIconView(platform: platform, size: 18, fallbackTint: brand)
+                    .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                Text(platform.displayName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .lineLimit(1)
+                if snap.state.isConnected, alert != .normal {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(ringColor)
+                }
+            }
+
+            standbyUsageCardFooter(snapshot: snap, mode: mode)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, height >= 260 ? 20 : 14)
+        .frame(width: width, height: height)
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.white.opacity(0.045))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    alert == .normal ? Color.white.opacity(0.18) : ringColor.opacity(0.55),
+                                    Color.white.opacity(0.05)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 1
+                        )
+                )
+        )
+    }
+
+    @ViewBuilder
+    private func standbyUsageCardFooter(snapshot: AIUsageSnapshot, mode: UsageDisplayMode) -> some View {
+        switch snapshot.state {
+        case .connected:
+            let chips = standbyCardChips(for: snapshot, mode: mode)
+            VStack(spacing: 4) {
+                if !chips.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                            HStack(spacing: 3) {
+                                Text(chip.label)
+                                    .foregroundStyle(.white.opacity(0.52))
+                                Text(chip.value)
+                                    .fontWeight(.semibold)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.90))
+                            }
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.white.opacity(0.07))
+                            )
+                        }
+                    }
+                }
+                if snapshot.refreshIssue != nil {
+                    Text(t("上次数据 ", "Last known ") + snapshot.updatedAt.formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.orange.opacity(0.86))
+                }
+            }
+            .frame(minHeight: 24)
+        case .needsAuth(let reason):
+            Text(reason.text(language: lang))
+                .font(.system(size: 11.5))
+                .foregroundStyle(.white.opacity(0.52))
+                .lineLimit(1)
+                .frame(minHeight: 24)
+        case .error(let reason):
+            Text(reason.text(language: lang))
+                .font(.system(size: 11.5))
+                .foregroundStyle(.white.opacity(0.52))
+                .lineLimit(1)
+                .frame(minHeight: 24)
+        case .loading:
+            Color.clear.frame(height: 24)
+        }
+    }
+
+    private func standbyCardChips(for snapshot: AIUsageSnapshot, mode: UsageDisplayMode) -> [(label: String, value: String)] {
+        var list: [(label: String, value: String)] = []
+        if let p = snapshot.primaryWindow {
+            list.append((p.displayLabel(language: lang), p.formattedPercent(mode: mode, language: lang)))
+        }
+        if let s = snapshot.secondaryWindow {
+            list.append((s.displayLabel(language: lang), s.formattedPercent(mode: mode, language: lang)))
+        } else if let reset = UsageCoordinator.formatReset(snapshot.primaryWindow?.resetsAt) {
+            list.append((ResetCountdown.tagLabel(language: lang), reset.compactText(language: lang)))
+        }
+        if let note = snapshot.note {
+            let tag = note.tag(language: lang)
+            list.append((tag.label, tag.value))
+        }
+        return Array(list.prefix(3))
     }
 
     private func hudActionPill(
@@ -1972,5 +2448,37 @@ private struct StandbyDurationPopover: View {
                 )
         )
         .shadow(color: .black.opacity(0.72), radius: 34, y: 16)
+    }
+}
+
+private struct StandbyBoardGridLayout: Layout {
+    let cardSize: CGSize
+    let colSpacing: CGFloat
+    let rowSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        StandbyBoardLayout.boardSize(
+            itemCount: subviews.count,
+            cardSize: cardSize,
+            colSpacing: colSpacing,
+            rowSpacing: rowSpacing
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = StandbyBoardLayout.slotFrames(
+            itemCount: subviews.count,
+            cardSize: cardSize,
+            colSpacing: colSpacing,
+            rowSpacing: rowSpacing
+        )
+        for (index, subview) in subviews.enumerated() where index < frames.count {
+            let rect = frames[index]
+            subview.place(
+                at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: rect.width, height: rect.height)
+            )
+        }
     }
 }

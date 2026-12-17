@@ -546,8 +546,10 @@ final class DynamicIslandPanelController: NSObject {
             timerStore.dismissCompletionInfo()
         }
         let usageOnly = surfaces.isUsageOnly
+        let leftWing = DynamicIslandGeometry.primaryLeftWing(usageOnly: usageOnly)
         let rightWing = DynamicIslandGeometry.primaryRightWing(usageOnly: usageOnly)
         if islandVM.usageOnly != usageOnly { islandVM.usageOnly = usageOnly }
+        if islandVM.primaryLeftWing != leftWing { islandVM.primaryLeftWing = leftWing }
         if islandVM.primaryRightWing != rightWing { islandVM.primaryRightWing = rightWing }
         if !surfaces.showDynamicIsland {
             // Turned off while a card was open: drop the card and its dismissal monitors too, so no
@@ -717,6 +719,7 @@ final class DynamicIslandPanelController: NSObject {
             slotMode: islandVM.slotMode,
             panelSize: fixedCanvasSize,
             collapsedSize: islandVM.collapsedSize,
+            primaryLeftWing: islandVM.primaryLeftWing,
             primaryRightWing: islandVM.primaryRightWing,
             yieldBubbleOffsetX: islandVM.yieldBubbleOffsetX,
             expandedHeight: islandVM.expandedHeight,
@@ -747,6 +750,7 @@ final class DynamicIslandPanelController: NSObject {
             slotMode: islandVM.slotMode,
             panelSize: fixedCanvasSize,
             collapsedSize: islandVM.collapsedSize,
+            primaryLeftWing: islandVM.primaryLeftWing,
             primaryRightWing: islandVM.primaryRightWing,
             yieldBubbleOffsetX: islandVM.yieldBubbleOffsetX,
             expandedHeight: islandVM.expandedHeight,

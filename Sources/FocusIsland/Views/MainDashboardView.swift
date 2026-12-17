@@ -99,7 +99,7 @@ struct MainDashboardView: View, @MainActor Equatable {
                 Spacer().frame(width: 69)
             }
 
-            HStack(spacing: 11) {
+            HStack(spacing: 9) {
                 if let keepAwake {
                     KeepAwakeCupButton(
                         controller: keepAwake,
@@ -109,6 +109,15 @@ struct MainDashboardView: View, @MainActor Equatable {
                     )
                 }
                 usageRefreshButton(size: 12.5)
+                if let onOpenFullScreenFocus {
+                    Button(action: onOpenFullScreenFocus) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 12.5))
+                    }
+                    .buttonStyle(.plain)
+                    .help(t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
+                    .accessibilityLabel(t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
+                }
                 Button(action: onOpenSettings) {
                     Image(systemName: "gearshape").font(.system(size: 13.5))
                 }
@@ -238,7 +247,7 @@ struct MainDashboardView: View, @MainActor Equatable {
                         )
                     }
 
-                    if let onOpenFullScreenFocus, showTimer {
+                    if let onOpenFullScreenFocus {
                         Button(action: onOpenFullScreenFocus) {
                             headerActionPill {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -247,8 +256,8 @@ struct MainDashboardView: View, @MainActor Equatable {
                             }
                         }
                         .buttonStyle(.plain)
-                        .help(t("全屏沉浸专注模式", "Full-Screen Focus Mode"))
-                        .accessibilityLabel(t("全屏沉浸专注模式", "Full-Screen Focus Mode"))
+                        .help(showTimer ? t("全屏沉浸专注模式", "Full-Screen Focus Mode") : t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
+                        .accessibilityLabel(showTimer ? t("全屏沉浸专注模式", "Full-Screen Focus Mode") : t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
                     }
 
                     // Quick Color Customizer

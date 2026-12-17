@@ -298,6 +298,15 @@ final class FocusStandbyWindowController: NSObject {
     // MARK: - Tag Color & Secondary Screens
 
     private func currentAccentNSColor() -> NSColor {
+        if !themeManager.surfaces.showTimerModule {
+            let enabled = themeManager.surfaces.enabledOrderedPlatforms
+            let top = UsageHeadline.top(from: enabled.map { usageCoordinator.snapshot(for: $0) }, order: enabled)
+            switch top?.alertLevel ?? .normal {
+            case .critical: return NSColor(Color(hex: "#F87171"))
+            case .warning: return NSColor(Color(hex: "#FBBF24"))
+            case .normal: return NSColor(themeManager.activePalette.glow.color)
+            }
+        }
         let hex = timerStore.currentTag?.colorHex ?? StudyTag.defaultColorHex
         return NSColor(Color(hex: hex))
     }
@@ -309,6 +318,16 @@ final class FocusStandbyWindowController: NSObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _, _ in
                 guard let self, self.primaryWindow != nil else { return }
+                self.backdropView?.updateAccentColor(self.currentAccentNSColor(), animated: true)
+            }
+            .store(in: &tagColorCancellables)
+
+        usageCoordinator.objectWillChange
+            .debounce(for: .milliseconds(120), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self,
+                      self.primaryWindow != nil,
+                      !self.themeManager.surfaces.showTimerModule else { return }
                 self.backdropView?.updateAccentColor(self.currentAccentNSColor(), animated: true)
             }
             .store(in: &tagColorCancellables)
@@ -425,6 +444,37 @@ final class FocusStandbyWindowController: NSObject {
                 return true
             }
             return false
+        }
+
+        if !themeManager.surfaces.showTimerModule {
+            if event.keyCode == 53 { // Esc
+                dismiss()
+                return true
+            }
+            guard let chars = event.charactersIgnoringModifiers?.lowercased() else { return false }
+            switch chars {
+            case "b":
+                if vm.hasMultipleScreens {
+                    toggleDimOtherScreens()
+                }
+                wakeChrome()
+                return true
+            case "r":
+                Task { @MainActor [weak self] in
+                    await self?.usageCoordinator.refreshAll()
+                }
+                wakeChrome()
+                return true
+            case "m":
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    themeManager.surfaces.usageDisplayMode =
+                        themeManager.surfaces.usageDisplayMode == .used ? .remaining : .used
+                }
+                wakeChrome()
+                return true
+            default:
+                return false
+            }
         }
 
         switch event.keyCode {

@@ -90,14 +90,15 @@ extension TokenisleTestRunner {
 
             let collapsed = geo.collapsedIslandRect()
             check(abs(collapsed.width - 133) < 0.01 && abs(collapsed.height - 33) < 0.01, "collapsed pill is the Music island's 133 x 33pt")
-            check(DynamicIslandGeometry.primaryPillHeight == 33 && DynamicIslandGeometry.primaryLeftWing == 28 && DynamicIslandGeometry.primaryRightWing == 46 && DynamicIslandGeometry.primaryRightWingUsage == 66 && DynamicIslandGeometry.primaryPillTopInset == 6.5, "compact pill: 33pt tall, wings 28pt left, 46pt right (66pt usage-only), 6.5pt top inset")
+            check(DynamicIslandGeometry.primaryPillHeight == 33 && DynamicIslandGeometry.primaryLeftWing == 28 && DynamicIslandGeometry.primaryLeftWingUsage == 46 && DynamicIslandGeometry.primaryRightWing == 46 && DynamicIslandGeometry.primaryRightWingUsage == 46 && DynamicIslandGeometry.primaryPillTopInset == 6.5, "compact pill: 33pt tall, wings 28/46pt (46/46pt usage-only), 6.5pt top inset")
             check(abs(collapsed.minX - (756.0 - 57.5)) < 0.01 && abs(collapsed.maxX - (756.0 + 75.5)) < 0.01 && abs(collapsed.maxY - 986.5) < 0.01, "collapsed pill spans -57.5...+75.5pt around the cutout, 6.5pt down")
             check(hitNormal.contains(CGPoint(x: midX + 72, y: islandRowY)) && !hitNormal.contains(CGPoint(x: midX - 72, y: islandRowY)), "pill hit area follows its longer right wing")
             check(abs((993 - collapsed.midY) - DynamicIslandGeometry.nativeIslandCenterY) < 0.01, "collapsed pill is centered on the system island row (23pt)")
             check(abs((993 - collapsed.minY) - 39.5) < 0.01 && abs((993 - collapsed.maxY) - 6.5) < 0.01, "collapsed pill spans 6.5...39.5pt below the screen top, like the Music island")
             check((993 - collapsed.minY) >= 39.5 - 0.01, "the 39.5pt idle MenuBarAgent cutout mask lies inside the pill")
             let usagePill = geo.collapsedPrimarySize(presentationStyle: .floatingPill, usageOnly: true)
-            check(abs(usagePill.width - 153) < 0.01 && abs(usagePill.height - 33) < 0.01, "usage-only pill is 153 x 33pt")
+            check(abs(usagePill.width - 151) < 0.01 && abs(usagePill.height - 33) < 0.01, "usage-only pill is symmetric 151 x 33pt")
+            check(DynamicIslandGeometry.primaryOffsetX(leftWing: DynamicIslandGeometry.primaryLeftWingUsage, rightWing: DynamicIslandGeometry.primaryRightWingUsage) == 0, "usage-only pill sits dead-center over the camera cutout")
             check(geo.fixedCanvasRect().maxY == 993, "canvas flush with screen top")
             check(abs(PaletteConfig.defaultLight.glassOpacity - 0.42) < 0.001 && abs(PaletteConfig.defaultDark.glassOpacity - 0.50) < 0.001, "crystal glass opacity defaults")
 

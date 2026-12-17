@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TokenisleCore
 
@@ -68,6 +69,7 @@ struct PlatformReorderModifier: ViewModifier {
                         order.remove(at: from)
                         order.insert(platform, at: to)
                         state.lastMoveAt = Date()
+                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                         // Switched-off platforms keep their relative order after the visible ones.
                         let hidden = themeManager.surfaces.orderedPlatforms.filter {
                             !themeManager.surfaces.isPlatformEnabled($0)

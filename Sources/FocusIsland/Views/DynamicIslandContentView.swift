@@ -18,6 +18,7 @@ final class DynamicIslandViewModel: ObservableObject {
     @Published var quickPulse: Bool = false
     /// Timer module off: the collapsed island shows the busiest AI platform instead of the timer.
     @Published var usageOnly: Bool = false
+    @Published var primaryLeftWing: CGFloat = DynamicIslandGeometry.primaryLeftWing
     @Published var primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing
     @Published var yieldBubbleOffsetX: CGFloat? = nil
     /// Measured height of the dashboard, so the card is exactly as tall as what is switched on.
@@ -173,6 +174,7 @@ struct DynamicIslandContentView: View {
             ? 0
             : DynamicIslandGeometry.collapsedOffsetX(
                 slotMode: vm.slotMode,
+                primaryLeftWing: vm.primaryLeftWing,
                 primaryRightWing: vm.primaryRightWing,
                 presentationStyle: vm.presentationStyle,
                 cutoutStyle: vm.cutoutStyle,
@@ -410,6 +412,7 @@ struct DynamicIslandContentView: View {
         let timerEarOutlineInset: CGFloat = 3
         let tagColor = Color(hex: timerStore.currentTag?.colorHex ?? StudyTag.defaultColorHex)
         let headline = usageHeadline
+        let alerting = (headline?.alertLevel ?? .normal) != .normal
         let activeColor: Color = vm.usageOnly
             ? alertColor(headline?.alertLevel ?? .normal, palette: palette)
             : tagColor
@@ -447,10 +450,14 @@ struct DynamicIslandContentView: View {
             HStack(spacing: 0) {
                 // Left ear: clean glowing tag dot + tag name, like the OLED primary pill (the
                 // notch outline already shows the progress).
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     if vm.usageOnly {
                         usageRing(headline, color: activeColor, lineWidth: 2.0)
-                            .frame(width: 14, height: 14)
+                            .frame(width: 13, height: 13)
+                        if let headline {
+                            PlatformIconView(platform: headline.platform, size: 13, fallbackTint: activeColor)
+                                .clipShape(RoundedRectangle(cornerRadius: 3.2, style: .continuous))
+                        }
                     } else {
                         // Just the tag color: a small ring that fills with the session (the
                         // tag name shows when the island opens).
@@ -468,10 +475,14 @@ struct DynamicIslandContentView: View {
                         .accessibilityLabel(timerStore.currentTag?.name ?? t("学习", "Study"))
                     }
                 }
-                // Timer mode: centered in the black ear (mirror of the time on the right).
-                .padding(.leading, vm.usageOnly ? 8 : timerEarOutlineInset)
-                .padding(.trailing, vm.usageOnly ? 4 : 0)
-                .frame(width: earW, alignment: vm.usageOnly ? .leading : .center)
+                .accessibilityLabel(
+                    vm.usageOnly
+                        ? (headline?.platform.displayName ?? t("未连接", "Not linked"))
+                        : (timerStore.currentTag?.name ?? t("学习", "Study"))
+                )
+                // Centered in the black ear (mirror of the right ear).
+                .padding(.leading, timerEarOutlineInset)
+                .frame(width: earW, alignment: .center)
 
                 // Hardware notch: nothing is drawn behind it.
                 Color.clear
@@ -480,16 +491,14 @@ struct DynamicIslandContentView: View {
                 // Right ear
                 Group {
                     if vm.usageOnly {
-                        if let headline {
-                            Text("\(headline.platform.displayName) \(headline.formattedPercent(mode: usageMode, language: lang))")
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.92))
-                        } else {
-                            Text(t("未连接", "Not linked"))
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.66))
-                        }
+                        Text(headline?.formattedPercent(mode: usageMode, language: lang) ?? "–")
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(
+                                headline == nil
+                                    ? .white.opacity(0.55)
+                                    : (alerting ? activeColor : .white.opacity(0.92))
+                            )
                     } else {
                         Text(timerStore.collapsedIslandTimeText)
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
@@ -499,11 +508,9 @@ struct DynamicIslandContentView: View {
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                // Timer mode: centered between the notch edge and the outline, so the time no
-                // longer hugs the notch.
-                .padding(.leading, vm.usageOnly ? 2 : 0)
-                .padding(.trailing, vm.usageOnly ? 8 : timerEarOutlineInset)
-                .frame(width: earW, alignment: vm.usageOnly ? .trailing : .center)
+                // Centered between the notch edge and the outline, mirroring the left ear.
+                .padding(.trailing, timerEarOutlineInset)
+                .frame(width: earW, alignment: .center)
             }
             // The concave top corners take `fillet` on each side; content starts past them.
             .padding(.horizontal, fillet)
@@ -600,51 +607,69 @@ struct DynamicIslandContentView: View {
                 .padding(.horizontal, 8)
             } else if vm.usesCompactNoCutoutPill {
                 Capsule().strokeBorder(edge, lineWidth: edgeWidth)
-                HStack(spacing: 6) {
-                    usageRing(headline, color: color, lineWidth: 2.0)
-                        .frame(width: 12, height: 12)
-                    if let headline {
-                        Text("\(headline.platform.displayName) \(headline.formattedPercent(mode: usageMode, language: lang))")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(alerting ? color : .white.opacity(0.92))
-                    } else {
-                        Text(t("未连接", "Not linked"))
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.66))
+                HStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        usageRing(headline, color: color, lineWidth: 2.0)
+                            .frame(width: 12, height: 12)
+                        if let headline {
+                            PlatformIconView(platform: headline.platform, size: 13, fallbackTint: color)
+                                .clipShape(RoundedRectangle(cornerRadius: 3.2, style: .continuous))
+                        }
                     }
+
+                    Spacer(minLength: 6)
+
+                    Text(headline?.formattedPercent(mode: usageMode, language: lang) ?? "–")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                        .foregroundStyle(
+                            headline == nil
+                                ? .white.opacity(0.55)
+                                : (alerting ? color : .white.opacity(0.92))
+                        )
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 9)
+                .accessibilityLabel(
+                    headline.map { "\($0.platform.displayName) \($0.formattedPercent(mode: usageMode, language: lang))" }
+                        ?? t("未连接", "Not linked")
+                )
             } else {
                 Capsule().strokeBorder(edge, lineWidth: edgeWidth)
                 HStack(spacing: 0) {
-                    usageRing(headline, color: color, lineWidth: 2.2)
-                        .frame(width: 15, height: 15)
-                        .frame(width: DynamicIslandGeometry.primaryLeftWing)
+                    HStack(spacing: 0) {
+                        Spacer().frame(width: 9)
+                        HStack(spacing: 5) {
+                            usageRing(headline, color: color, lineWidth: 2.0)
+                                .frame(width: 14, height: 14)
+                            if let headline {
+                                PlatformIconView(platform: headline.platform, size: 14, fallbackTint: color)
+                                    .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: vm.primaryLeftWing)
+                    .accessibilityLabel(headline?.platform.displayName ?? t("未连接", "Not linked"))
 
                     Spacer()
                         .frame(width: vm.cutoutWidth)
 
-                    HStack(spacing: 4) {
-                        if let headline {
-                            Text(headline.platform.displayName)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.66))
-                            Text(headline.formattedPercent(mode: usageMode, language: lang))
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(alerting ? color : .white.opacity(0.94))
-                        } else {
-                            Text(t("未连接", "Not linked"))
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.66))
-                        }
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        Text(headline?.formattedPercent(mode: usageMode, language: lang) ?? "–")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
+                            .foregroundStyle(
+                                headline == nil
+                                    ? .white.opacity(0.55)
+                                    : (alerting ? color : .white.opacity(0.94))
+                            )
+                        Spacer().frame(width: 10)
                     }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .padding(.trailing, 6)
                     .frame(width: vm.primaryRightWing)
                 }
             }

@@ -164,7 +164,7 @@ public struct HotkeyBinding: Codable, Equatable, Sendable {
                 register.append((.toggleIsland, toggleIsland))
             }
         }
-        if timerModuleEnabled, let standby = toggleStandby {
+        if let standby = toggleStandby {
             if register.contains(where: { $0.1 == standby }) {
                 duplicates.insert(.toggleStandby)
             } else {

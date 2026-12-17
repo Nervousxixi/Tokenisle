@@ -133,7 +133,34 @@ extension TokenisleTestRunner {
             toggleIsland: .defaultToggleIsland,
             toggleStandby: .defaultToggleStandby
         )
-        check(timerDisabledPlan.register.map { $0.0 } == [.toggleIsland], "toggleStandby is skipped when timerModuleEnabled is false")
+        check(timerDisabledPlan.register.map { $0.0 } == [.toggleIsland, .toggleStandby], "toggleStandby stays registered when timerModuleEnabled is false (AI-only board)")
+
+        // 5b. StandbyBoardLayout row partitioning
+        check(StandbyBoardLayout.rowCounts(for: 0) == [], "0 platforms -> empty rows")
+        check(StandbyBoardLayout.rowCounts(for: 1) == [1], "1 platform -> [1]")
+        check(StandbyBoardLayout.rowCounts(for: 2) == [2], "2 platforms -> [2]")
+        check(StandbyBoardLayout.rowCounts(for: 3) == [3], "3 platforms -> [3]")
+        check(StandbyBoardLayout.rowCounts(for: 4) == [2, 2], "4 platforms -> [2, 2]")
+        check(StandbyBoardLayout.rowCounts(for: 5) == [3, 2], "5 platforms -> [3, 2]")
+        check(StandbyBoardLayout.rowCounts(for: 6) == [3, 3], "6 platforms -> [3, 3]")
+        check(StandbyBoardLayout.rowCounts(for: 7) == [3, 3, 1], "7 platforms -> [3, 3, 1]")
+
+        // 5c. StandbyBoardLayout 2D slotFrames & cross-row drag targetIndex
+        let cardSize = CGSize(width: 200, height: 240)
+        let board5 = StandbyBoardLayout.boardSize(itemCount: 5, cardSize: cardSize, colSpacing: 20, rowSpacing: 20)
+        check(abs(board5.width - 640) < 0.01 && abs(board5.height - 500) < 0.01, "5-card 3+2 board size is 640x500")
+        let frames5 = StandbyBoardLayout.slotFrames(itemCount: 5, cardSize: cardSize, colSpacing: 20, rowSpacing: 20)
+        check(frames5.count == 5, "5-card board produces 5 slot frames")
+        if frames5.count == 5 {
+            check(abs(frames5[0].minX - 0) < 0.01 && abs(frames5[1].minX - 220) < 0.01 && abs(frames5[2].minX - 440) < 0.01, "top row of 5-card board spans 0, 220, 440")
+            check(abs(frames5[3].minX - 110) < 0.01 && abs(frames5[4].minX - 330) < 0.01, "bottom row of 5-card board is centered at 110 and 330")
+            check(abs(frames5[3].minY - 260) < 0.01 && abs(frames5[4].minY - 260) < 0.01, "bottom row starts at y = 260")
+
+            let platforms5: [AIPlatform] = [.claude, .gemini, .muse, .antigravity, .grokBot]
+            let frameMap = Dictionary(uniqueKeysWithValues: zip(platforms5, frames5))
+            let dropOnRow2 = CGPoint(x: frames5[4].midX, y: frames5[4].midY)
+            check(UsageGridGeometry.targetIndex(for: dropOnRow2, dragging: .claude, orderedPlatforms: platforms5, frames: frameMap) == 4, "dragging row-1 card over row-2 card resolves target index 4")
+        }
 
         // 6. StandbyTransitionSpring: clean enter, clean exit, mid-flight reversal, and 100-toggle spam storm
         var spring = StandbyTransitionSpring()

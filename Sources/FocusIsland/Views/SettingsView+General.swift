@@ -344,7 +344,7 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
                         isEnglish: en
                     )
                 }
-                .disabled(!themeManager.surfaces.enableGlobalHotkeys || !themeManager.surfaces.showTimerModule)
+                .disabled(!themeManager.surfaces.enableGlobalHotkeys)
                 hotkeyProblemLine(.toggleTimer)
                 HStack {
                     Text(t("打开 / 收起专注岛", "Show / Hide Tokenisle"))
@@ -359,7 +359,7 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
                 .disabled(!themeManager.surfaces.enableGlobalHotkeys || !themeManager.surfaces.showDynamicIsland)
                 hotkeyProblemLine(.toggleIsland)
                 HStack {
-                    Text(t("全屏专注模式", "Full-Screen Focus"))
+                    Text(themeManager.surfaces.showTimerModule ? t("全屏专注模式", "Full-Screen Focus") : t("全屏 AI 看板", "Full-Screen AI Board"))
                     Spacer()
                     HotkeyRecorderButton(
                         action: .toggleStandby,
@@ -368,7 +368,7 @@ struct GeneralSettingsPage: View, SettingsPageSupport {
                         isEnglish: en
                     )
                 }
-                .disabled(!themeManager.surfaces.enableGlobalHotkeys || !themeManager.surfaces.showTimerModule)
+                .disabled(!themeManager.surfaces.enableGlobalHotkeys)
                 hotkeyProblemLine(.toggleStandby)
                 HStack {
                     Text(t("点按钮后按下新的组合键，Esc 取消。", "Click a button, then press a new shortcut. Press Esc to cancel."))

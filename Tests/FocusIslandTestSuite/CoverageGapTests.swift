@@ -374,8 +374,10 @@ extension TokenisleTestRunner {
 
         // Island: wing offsets, card insets, classic notch clearance.
         do {
-            check(DynamicIslandGeometry.primaryOffsetX() == 9 && DynamicIslandGeometry.primaryOffsetX(rightWing: DynamicIslandGeometry.primaryRightWing(usageOnly: true)) == 19, "the pill shifts right by half the extra right wing")
-            check(DynamicIslandGeometry.collapsedOffsetX(slotMode: .centerPrimary, primaryRightWing: DynamicIslandGeometry.primaryRightWing(usageOnly: true)) == 19, "usage-only pill is offset by its wider wing")
+            check(DynamicIslandGeometry.primaryOffsetX() == 9 && DynamicIslandGeometry.primaryOffsetX(leftWing: DynamicIslandGeometry.primaryLeftWing(usageOnly: true), rightWing: DynamicIslandGeometry.primaryRightWing(usageOnly: true)) == 0, "timer pill shifts +9pt right while symmetric usage-only pill has 0pt offset")
+            check(DynamicIslandGeometry.collapsedOffsetX(slotMode: .centerPrimary, primaryLeftWing: DynamicIslandGeometry.primaryLeftWing(usageOnly: true), primaryRightWing: DynamicIslandGeometry.primaryRightWing(usageOnly: true)) == 0, "usage-only pill stays centered on the cutout")
+            check(DynamicIslandGeometry.primaryOffsetX(leftWing: 28, rightWing: 66) == 19, "asymmetric wing formula shifts by half the wing difference")
+            check(DynamicIslandGeometry.legacyNotchEarWidthUsage == 48 && DynamicIslandGeometry.noCutoutPillWidthUsage == 88, "usage-only notch ears (48pt) and no-cutout mini-pill (88pt) match icon+percent layout")
             check(DynamicIslandGeometry.cardTopInset(slotMode: .centerPrimary) == 2 && DynamicIslandGeometry.cardTopInset(slotMode: .rightSecondaryMusic) == 48 && DynamicIslandGeometry.cardTopInset(slotMode: .leftCompactPill) == 48, "cards drop under a system island, else start 2pt down")
             check(IslandSlotMode.allCases.allSatisfy { DynamicIslandGeometry.cardTopInset(slotMode: $0, presentationStyle: .legacyNotch) == 0 }, "classic notch cards start at the top edge")
             check(IslandSlotMode.allCases.filter(\.isRightBubble) == [.rightSecondaryMusic, .rightSecondaryCamera, .rightYieldBubble], "only the right-slot modes (music, camera, notch-activity yield) are bubbles")

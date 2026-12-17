@@ -266,10 +266,8 @@ final class MenuBarController: NSObject {
         }
         menu.addItem(withTitle: t("打开主面板", "Open Dashboard"), action: #selector(menuOpenPopover), keyEquivalent: "")
             .target = self
-        if surfaces.showTimerModule {
-            menu.addItem(withTitle: t("全屏沉浸专注模式", "Full-Screen Focus Mode"), action: #selector(menuOpenFullScreenFocus), keyEquivalent: "")
-                .target = self
-        }
+        menu.addItem(withTitle: surfaces.showTimerModule ? t("全屏沉浸专注模式", "Full-Screen Focus Mode") : t("全屏 AI 用量看板", "Full-Screen AI Quota Board"), action: #selector(menuOpenFullScreenFocus), keyEquivalent: "")
+            .target = self
         if surfaces.menuBarShowsUsageRefresh {
             menu.addItem(withTitle: t("刷新全部 AI 配额", "Refresh AI Usage"), action: #selector(menuRefreshAll), keyEquivalent: "r")
                 .target = self

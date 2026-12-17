@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Visual presentation style for Full-Screen Focus / Standby Mode.
@@ -279,5 +280,72 @@ public enum StandbyWaveMath {
         } else {
             return min(max(duration / 3000.0, 1.0 / 12.0), 0.50)
         }
+    }
+}
+
+/// Balanced row partitioning for the Full-Screen AI Quota Panoramic Ring Board.
+public enum StandbyBoardLayout {
+    public static func rowCounts(for itemCount: Int) -> [Int] {
+        guard itemCount > 0 else { return [] }
+        switch itemCount {
+        case 1...3:
+            return [itemCount]
+        case 4:
+            return [2, 2]
+        case 5:
+            return [3, 2]
+        default:
+            var rows: [Int] = []
+            var remaining = itemCount
+            while remaining > 0 {
+                let take = min(3, remaining)
+                rows.append(take)
+                remaining -= take
+            }
+            return rows
+        }
+    }
+
+    public static func boardSize(
+        itemCount: Int,
+        cardSize: CGSize,
+        colSpacing: CGFloat,
+        rowSpacing: CGFloat
+    ) -> CGSize {
+        let rows = rowCounts(for: itemCount)
+        guard let maxCols = rows.max(), maxCols > 0 else { return .zero }
+        let width = CGFloat(maxCols) * cardSize.width + CGFloat(max(0, maxCols - 1)) * colSpacing
+        let height = CGFloat(rows.count) * cardSize.height + CGFloat(max(0, rows.count - 1)) * rowSpacing
+        return CGSize(width: width, height: height)
+    }
+
+    public static func slotFrames(
+        itemCount: Int,
+        cardSize: CGSize,
+        colSpacing: CGFloat,
+        rowSpacing: CGFloat
+    ) -> [CGRect] {
+        let rows = rowCounts(for: itemCount)
+        guard !rows.isEmpty else { return [] }
+        let totalWidth = boardSize(
+            itemCount: itemCount,
+            cardSize: cardSize,
+            colSpacing: colSpacing,
+            rowSpacing: rowSpacing
+        ).width
+
+        var frames: [CGRect] = []
+        frames.reserveCapacity(itemCount)
+
+        for (rowIdx, countInRow) in rows.enumerated() {
+            let rowWidth = CGFloat(countInRow) * cardSize.width + CGFloat(max(0, countInRow - 1)) * colSpacing
+            let startX = (totalWidth - rowWidth) * 0.5
+            let y = CGFloat(rowIdx) * (cardSize.height + rowSpacing)
+            for col in 0..<countInRow {
+                let x = startX + CGFloat(col) * (cardSize.width + colSpacing)
+                frames.append(CGRect(x: x, y: y, width: cardSize.width, height: cardSize.height))
+            }
+        }
+        return frames
     }
 }

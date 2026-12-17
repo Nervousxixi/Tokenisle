@@ -31,14 +31,17 @@ extension TokenisleTestRunner {
             check(UsageHeadline.top(from: [snap(.claude, 5, connected: false)]) == nil, "no headline when nothing is connected")
 
             let panelSize = CGSize(width: 440, height: 620)
-            let wing = DynamicIslandGeometry.primaryRightWing(usageOnly: true)
+            let leftWing = DynamicIslandGeometry.primaryLeftWing(usageOnly: true)
+            let rightWing = DynamicIslandGeometry.primaryRightWing(usageOnly: true)
             let usageHit = DynamicIslandGeometry.activeHitRectInPanel(
                 visualState: .collapsed, slotMode: .centerPrimary, panelSize: panelSize,
-                collapsedSize: CGSize(width: DynamicIslandGeometry.primaryLeftWing + 59 + wing, height: DynamicIslandGeometry.primaryPillHeight), primaryRightWing: wing
+                collapsedSize: CGSize(width: leftWing + 59 + rightWing, height: DynamicIslandGeometry.primaryPillHeight),
+                primaryLeftWing: leftWing,
+                primaryRightWing: rightWing
             )
-            let expectedLeft = 220 - (59 * 0.5 + DynamicIslandGeometry.primaryLeftWing) - DynamicIslandGeometry.collapsedHitMargin
-            let expectedRight = 220 + (59 * 0.5 + wing) + DynamicIslandGeometry.collapsedHitMargin
-            check(abs(usageHit.minX - expectedLeft) < 0.01 && abs(usageHit.maxX - expectedRight) < 0.01, "usage-only pill grows to the right only")
+            let expectedLeft = 220 - (59 * 0.5 + leftWing) - DynamicIslandGeometry.collapsedHitMargin
+            let expectedRight = 220 + (59 * 0.5 + rightWing) + DynamicIslandGeometry.collapsedHitMargin
+            check(abs(usageHit.minX - expectedLeft) < 0.01 && abs(usageHit.maxX - expectedRight) < 0.01 && abs(usageHit.midX - 220) < 0.01, "usage-only pill is symmetric and centered on the camera cutout")
 
             let short = DynamicIslandGeometry.activeHitRectInPanel(visualState: .expanded, slotMode: .centerPrimary, panelSize: panelSize, expandedHeight: 260)
             check(abs(short.height - 260) < 0.01 && abs(short.maxY - 618) < 0.01, "expanded hit area follows the measured card height")
