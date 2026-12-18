@@ -7,7 +7,7 @@ final class DynamicIslandViewModel: ObservableObject {
     @Published var cutoutStyle: CutoutStyle = .dynamicIsland
     @Published var cutoutWidth: CGFloat = 59
     @Published var safeAreaTop: CGFloat = 32
-    @Published var collapsedSize: CGSize = CGSize(width: 135, height: DynamicIslandGeometry.primaryPillHeight)
+    @Published var collapsedSize: CGSize = CGSize(width: 141, height: DynamicIslandGeometry.primaryPillHeight)
     @Published var isHovering: Bool = false
     @Published var slotMode: IslandSlotMode = .centerPrimary
     @Published var presentationStyle: IslandPresentationStyle = .floatingPill
@@ -639,13 +639,13 @@ struct DynamicIslandContentView: View {
                 Capsule().strokeBorder(edge, lineWidth: edgeWidth)
                 HStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        Spacer().frame(width: 9)
-                        HStack(spacing: 5) {
-                            usageRing(headline, color: color, lineWidth: 2.0)
-                                .frame(width: 14, height: 14)
+                        Spacer().frame(width: 10)
+                        HStack(spacing: 4) {
+                            usageRing(headline, color: color, lineWidth: 2.2)
+                                .frame(width: 15, height: 15)
                             if let headline {
-                                PlatformIconView(platform: headline.platform, size: 14, fallbackTint: color)
-                                    .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                                PlatformIconView(platform: headline.platform, size: 15, fallbackTint: color)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                             }
                         }
                         Spacer(minLength: 0)
@@ -659,7 +659,7 @@ struct DynamicIslandContentView: View {
                     HStack(spacing: 0) {
                         Spacer(minLength: 0)
                         Text(headline?.formattedPercent(mode: usageMode, language: lang) ?? "–")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.80)
@@ -668,7 +668,7 @@ struct DynamicIslandContentView: View {
                                     ? .white.opacity(0.55)
                                     : (alerting ? color : .white.opacity(0.94))
                             )
-                        Spacer().frame(width: 10)
+                        Spacer().frame(width: 11)
                     }
                     .frame(width: vm.primaryRightWing)
                 }
@@ -687,8 +687,8 @@ struct DynamicIslandContentView: View {
     }
 
     /// How far outside the pill the progress line runs, and how thick it is.
-    static let outerRingGap: CGFloat = 2
-    static let outerRingWidth: CGFloat = 1.5
+    static let outerRingGap: CGFloat = 1.25
+    static let outerRingWidth: CGFloat = 1.4
 
     @ViewBuilder
     private func outerProgressRing(fraction: Double) -> some View {
@@ -836,23 +836,23 @@ struct DynamicIslandContentView: View {
                     }
                     .padding(.horizontal, 10)
                 } else {
-                    // Centered pill wrapping the camera cutout: clean tag dot on the short left wing,
+                    // Centered pill wrapping the camera cutout: clean tag ring on the short left wing,
                     // time on the longer right wing (outer capsule already shows the progress ring).
                     HStack(spacing: 0) {
-                        // 28pt left wing: 8pt dot, 12pt in from the left cap (system Music: 13pt).
+                        // 32pt left wing: 16pt ring concentric with the r = 19pt left cap.
                         HStack(spacing: 0) {
                             Spacer()
-                                .frame(width: 8)
+                                .frame(width: 10)
                             ZStack {
                                 Circle()
-                                    .stroke(tagColor.opacity(0.3), lineWidth: 2.2)
+                                    .stroke(tagColor.opacity(0.3), lineWidth: 2.3)
                                 Circle()
                                     .trim(from: 0, to: timerStore.hasActiveSession ? max(fraction, 0.02) : 1)
-                                    .stroke(tagColor, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                                    .stroke(tagColor, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
                                     .rotationEffect(.degrees(-90))
                                     .animation(timerStore.isRunning ? nil : .easeOut(duration: 0.25), value: fraction)
                             }
-                            .frame(width: 15, height: 15)
+                            .frame(width: 16, height: 16)
                             .accessibilityLabel(timerStore.currentTag?.name ?? t("学习", "Study"))
                             Spacer(minLength: 0)
                         }
@@ -861,17 +861,17 @@ struct DynamicIslandContentView: View {
                         Spacer()
                             .frame(width: vm.cutoutWidth)
 
-                        // 46pt right wing: time ends 10pt from the right cap (system Music: 11.5pt).
+                        // 50pt right wing: time ends 12pt from the right cap.
                         HStack(spacing: 0) {
                             Spacer(minLength: 0)
                             Text(timerStore.collapsedIslandTimeText)
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.80)
                                 .foregroundStyle(timerStore.isRunning ? .white : .white.opacity(0.88))
                             Spacer()
-                                .frame(width: 10)
+                                .frame(width: 12)
                         }
                         .frame(width: DynamicIslandGeometry.primaryRightWing)
                     }
@@ -1114,15 +1114,15 @@ struct DynamicIslandContentView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { onTapCollapsed() }
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         Button {
                             Task { await usageCoordinator.refreshAll() }
                         } label: {
                             Label(t("刷新", "Refresh"), systemImage: "arrow.clockwise")
                                 .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.9))
+                                .foregroundStyle(.white.opacity(0.92))
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 26)
+                                .frame(height: 30)
                                 .background(Capsule().fill(Color.white.opacity(0.14)))
                                 .contentShape(Capsule())
                         }
@@ -1132,16 +1132,40 @@ struct DynamicIslandContentView: View {
                         } label: {
                             Label(t("详情", "Details"), systemImage: "chevron.down")
                                 .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.9))
+                                .foregroundStyle(.white.opacity(0.92))
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 26)
+                                .frame(height: 30)
                                 .background(Capsule().fill(Color.white.opacity(0.14)))
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
+                        if let onOpenFullScreenFocus {
+                            Button(action: onOpenFullScreenFocus) {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .frame(width: 30, height: 30)
+                                    .background(Circle().fill(Color.white.opacity(0.14)))
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
+                            .accessibilityLabel(t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
+                        }
                         KeepAwakeCupButton(controller: keepAwake, look: .cardRound, accent: palette.accent.color, language: lang)
-                            .scaleEffect(26.0 / 32.0)
-                            .frame(width: 26, height: 26)
+                            .scaleEffect(30.0 / 32.0)
+                            .frame(width: 30, height: 30)
+                        Button(action: onCollapse) {
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.94))
+                                .frame(width: 30, height: 30)
+                                .background(Circle().fill(Color.white.opacity(0.22)))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(t("收起", "Collapse"))
+                        .accessibilityLabel(t("收起卡片", "Collapse card"))
                     }
                     .padding(.top, 10)
                 }
@@ -1151,6 +1175,15 @@ struct DynamicIslandContentView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16)
+                .onEnded { value in
+                    if value.translation.height < -24,
+                       abs(value.translation.height) > abs(value.translation.width) * 1.3 {
+                        onCollapse()
+                    }
+                }
+        )
     }
 
     // MARK: - Completion Card

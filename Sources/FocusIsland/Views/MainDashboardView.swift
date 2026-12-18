@@ -83,60 +83,88 @@ struct MainDashboardView: View, @MainActor Equatable {
     /// empty band at the top.
     private var usageOnlyIslandHeader: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(themeManager.activePalette.glow.color)
-                Text(t("AI 用量", "AI Usage"))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
+            HStack(spacing: 7) {
+                HStack(spacing: 5) {
+                    Image(systemName: "gauge.with.dots.needle.67percent")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(themeManager.activePalette.glow.color)
+                    Text(t("AI 用量", "AI Usage"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                if let keepAwake {
+                    KeepAwakeCupButton(
+                        controller: keepAwake,
+                        look: .headerPill(isDark: true, secondary: secondaryText),
+                        accent: themeManager.activePalette.accent.color,
+                        language: timerStore.preferredLanguage
+                    )
+                    .scaleEffect(24.0 / 28.0)
+                    .frame(width: 24, height: 24)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if isLegacyNotch {
                 Spacer(minLength: 8)
             } else {
-                Spacer().frame(width: 69)
+                Spacer().frame(width: 66)
             }
 
-            HStack(spacing: 9) {
-                if let keepAwake {
-                    KeepAwakeCupButton(
-                        controller: keepAwake,
-                        look: .plainIcon(secondary: secondaryText),
-                        accent: themeManager.activePalette.accent.color,
-                        language: timerStore.preferredLanguage
-                    )
+            HStack(spacing: 4) {
+                usageOnlyHeaderCircle(highlighted: false) {
+                    usageRefreshButton(size: 11.5)
                 }
-                usageRefreshButton(size: 12.5)
                 if let onOpenFullScreenFocus {
                     Button(action: onOpenFullScreenFocus) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 12.5))
+                        usageOnlyHeaderCircle(highlighted: false) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(secondaryText)
+                        }
                     }
                     .buttonStyle(.plain)
                     .help(t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
                     .accessibilityLabel(t("全屏 AI 用量看板", "Full-Screen AI Quota Board"))
                 }
                 Button(action: onOpenSettings) {
-                    Image(systemName: "gearshape").font(.system(size: 13.5))
+                    usageOnlyHeaderCircle(highlighted: false) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(secondaryText)
+                    }
                 }
                 .buttonStyle(.plain)
                 .help(t("打开设置与账号连接", "Open Settings & Accounts"))
                 .accessibilityLabel(t("打开设置", "Open Settings"))
                 if let onCollapse {
                     Button(action: onCollapse) {
-                        Image(systemName: "chevron.up.circle.fill").font(.system(size: 15))
+                        usageOnlyHeaderCircle(highlighted: true) {
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.92))
+                        }
                     }
                     .buttonStyle(.plain)
                     .help(t("收起", "Close"))
                     .accessibilityLabel(t("收起面板", "Close panel"))
                 }
             }
-            .foregroundStyle(secondaryText)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: isLegacyNotch ? 26 : 37.5)
+    }
+
+    private func usageOnlyHeaderCircle<Content: View>(
+        highlighted: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .frame(width: 26, height: 26)
+            .background(
+                Circle().fill(Color.white.opacity(highlighted ? 0.22 : 0.11))
+            )
+            .contentShape(Circle())
     }
 
     /// Same text as the usage grid's header (`AIUsageGridView`).
@@ -385,8 +413,29 @@ struct MainDashboardView: View, @MainActor Equatable {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 2)
             }
+
+            if style == .appleIsland, let onCollapse {
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: 38, height: 4)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 20)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onCollapse() }
+                    .gesture(
+                        DragGesture(minimumDistance: 10)
+                            .onEnded { value in
+                                if value.translation.height < -16 {
+                                    onCollapse()
+                                }
+                            }
+                    )
+                    .help(t("点击或上滑收起", "Tap or swipe up to collapse"))
+                    .accessibilityLabel(t("收起面板", "Close panel"))
+            }
         }
-        .padding(style == .appleIsland ? 18 : 16)
+        .padding(.horizontal, style == .appleIsland ? 18 : 16)
+        .padding(.bottom, (style == .appleIsland && onCollapse != nil) ? 6 : (style == .appleIsland ? 18 : 16))
         .padding(
             .top,
             (style == .appleIsland && isLegacyNotch)

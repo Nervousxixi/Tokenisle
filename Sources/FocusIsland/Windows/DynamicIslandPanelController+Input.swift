@@ -67,9 +67,18 @@ extension DynamicIslandPanelController {
                 return event
             }
             let point = Self.screenPoint(of: event)
+            let isPanelRelease = (self?.panel != nil && event.window === self?.panel)
             Task { @MainActor [weak self] in
-                guard let self, self.pendingPressWorkItem != nil else { return }
-                self.endPress(at: point)
+                guard let self else { return }
+                if self.pendingPressWorkItem != nil {
+                    self.endPress(at: point)
+                } else if isPanelRelease,
+                          (self.islandVM.state == .compact || self.islandVM.state == .expanded),
+                          Date().timeIntervalSince(self.lastExpandedAt) > 0.25,
+                          !self.currentHitRectInScreen().contains(point),
+                          !self.hasOpenAuxiliaryPopoverOrMenu(at: point) {
+                    self.collapse()
+                }
             }
             return event
         }
@@ -233,14 +242,27 @@ extension DynamicIslandPanelController {
 
     func installClickOutsideMonitor() {
         removeClickOutsideMonitor()
-        clickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+        clickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp, .otherMouseDown]
+        ) { [weak self] event in
             guard let self else { return }
-            if Date().timeIntervalSince(self.lastExpandedAt) < 0.18 { return }
+            let targetWindowNumber = event.windowNumber
             let loc = Self.screenPoint(of: event)
-            let hitScreen = self.currentHitRectInScreen()
-            if !hitScreen.contains(loc) && !self.hasOpenAuxiliaryPopoverOrMenu(at: loc) {
-                Task { @MainActor [weak self] in
-                    self?.collapse()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.islandVM.state == .compact || self.islandVM.state == .expanded else { return }
+                let elapsed = Date().timeIntervalSince(self.lastExpandedAt)
+                let owner = Self.ownerName(ofWindowNumber: targetWindowNumber)
+                let insideCard = self.currentHitRectInScreen().contains(loc)
+                let hasPopup = self.hasOpenAuxiliaryPopoverOrMenu(at: loc)
+                if OutsideDismissPolicy.shouldCollapseOnGlobalEvent(
+                    elapsedSinceOpen: elapsed,
+                    targetOwnerName: owner,
+                    systemIslandOwnerName: Self.systemIslandOwnerName,
+                    pointInsideCard: insideCard,
+                    hasOpenPopup: hasPopup
+                ) {
+                    self.collapse()
                 }
             }
         }

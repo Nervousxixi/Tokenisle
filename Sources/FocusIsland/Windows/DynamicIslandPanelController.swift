@@ -60,6 +60,8 @@ final class DynamicIslandPanelController: NSObject {
     var pressReleaseMonitorLocal: Any?
     var cardOutsideClickMonitorLocal: Any?
     private var resignKeyObserver: NSObjectProtocol?
+    private var workspaceActivateObserver: NSObjectProtocol?
+    private var appResignActiveObserver: NSObjectProtocol?
     static let longPressSeconds: TimeInterval = 0.5
 
     /// Where the event itself happened. A finger on the screen does not move the pointer, so
@@ -162,6 +164,8 @@ final class DynamicIslandPanelController: NSObject {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
+        if let workspaceActivateObserver { NSWorkspace.shared.notificationCenter.removeObserver(workspaceActivateObserver) }
+        if let appResignActiveObserver { NotificationCenter.default.removeObserver(appResignActiveObserver) }
         cardUnmountWorkItem?.cancel()
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
@@ -289,7 +293,43 @@ final class DynamicIslandPanelController: NSObject {
                 guard let self else { return }
                 let isDismissible = (self.islandVM.state == .compact || self.islandVM.state == .expanded)
                 guard isDismissible,
-                      Date().timeIntervalSince(self.lastExpandedAt) > 0.22,
+                      Date().timeIntervalSince(self.lastExpandedAt) >= OutsideDismissPolicy.openGraceSeconds,
+                      !self.hasOpenAuxiliaryPopoverOrMenu() else {
+                    return
+                }
+                self.collapse()
+            }
+        }
+
+        workspaceActivateObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notif in
+            let activated = notif.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard activated?.processIdentifier != NSRunningApplication.current.processIdentifier else { return }
+                let isDismissible = (self.islandVM.state == .compact || self.islandVM.state == .expanded)
+                guard isDismissible,
+                      Date().timeIntervalSince(self.lastExpandedAt) >= OutsideDismissPolicy.openGraceSeconds,
+                      !self.hasOpenAuxiliaryPopoverOrMenu() else {
+                    return
+                }
+                self.collapse()
+            }
+        }
+
+        appResignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let isDismissible = (self.islandVM.state == .compact || self.islandVM.state == .expanded)
+                guard isDismissible,
+                      Date().timeIntervalSince(self.lastExpandedAt) >= OutsideDismissPolicy.openGraceSeconds,
                       !self.hasOpenAuxiliaryPopoverOrMenu() else {
                     return
                 }

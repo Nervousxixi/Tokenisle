@@ -85,19 +85,21 @@ extension TokenisleTestRunner {
             check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: true, audioActive: true, captureActive: false) == .rightSecondaryMusic, "slot: desktop music -> right of music island")
             check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: true, audioActive: false, captureActive: true) == .rightSecondaryCamera, "slot: desktop camera -> right of camera island")
             check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: true, audioActive: true, captureActive: true) == .leftCompactPill, "slot: desktop cam+music -> left compact pill")
-            check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: false, audioActive: true, captureActive: true) == .centerPrimary, "slot: fullscreen -> always center")
+            check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: false, audioActive: true, captureActive: false) == .centerPrimary, "slot: fullscreen -> center when audio only")
+            check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: false, audioActive: false, captureActive: true) == .rightSecondaryCamera, "slot: fullscreen -> right camera bubble when mic/camera active")
+            check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: false, audioActive: true, captureActive: true) == .rightSecondaryCamera, "slot: fullscreen -> right camera bubble when mic/camera + audio active")
             check(SystemMediaMonitor.resolveSlot(override: .forceRightBubble, menuBarVisible: true, audioActive: false, captureActive: false) == .rightSecondaryMusic, "slot: forced right")
 
             let collapsed = geo.collapsedIslandRect()
-            check(abs(collapsed.width - 133) < 0.01 && abs(collapsed.height - 33) < 0.01, "collapsed pill is the Music island's 133 x 33pt")
-            check(DynamicIslandGeometry.primaryPillHeight == 33 && DynamicIslandGeometry.primaryLeftWing == 28 && DynamicIslandGeometry.primaryLeftWingUsage == 46 && DynamicIslandGeometry.primaryRightWing == 46 && DynamicIslandGeometry.primaryRightWingUsage == 46 && DynamicIslandGeometry.primaryPillTopInset == 6.5, "compact pill: 33pt tall, wings 28/46pt (46/46pt usage-only), 6.5pt top inset")
-            check(abs(collapsed.minX - (756.0 - 57.5)) < 0.01 && abs(collapsed.maxX - (756.0 + 75.5)) < 0.01 && abs(collapsed.maxY - 986.5) < 0.01, "collapsed pill spans -57.5...+75.5pt around the cutout, 6.5pt down")
-            check(hitNormal.contains(CGPoint(x: midX + 72, y: islandRowY)) && !hitNormal.contains(CGPoint(x: midX - 72, y: islandRowY)), "pill hit area follows its longer right wing")
-            check(abs((993 - collapsed.midY) - DynamicIslandGeometry.nativeIslandCenterY) < 0.01, "collapsed pill is centered on the system island row (23pt)")
-            check(abs((993 - collapsed.minY) - 39.5) < 0.01 && abs((993 - collapsed.maxY) - 6.5) < 0.01, "collapsed pill spans 6.5...39.5pt below the screen top, like the Music island")
-            check((993 - collapsed.minY) >= 39.5 - 0.01, "the 39.5pt idle MenuBarAgent cutout mask lies inside the pill")
+            check(abs(collapsed.width - 141) < 0.01 && abs(collapsed.height - 39) < 0.01, "collapsed pill is 141 x 39pt")
+            check(DynamicIslandGeometry.primaryPillHeight == 39 && DynamicIslandGeometry.primaryLeftWing == 32 && DynamicIslandGeometry.primaryLeftWingUsage == 56 && DynamicIslandGeometry.primaryRightWing == 50 && DynamicIslandGeometry.primaryRightWingUsage == 56 && DynamicIslandGeometry.primaryPillTopInset == 3.0, "compact pill: 39pt tall, wings 32/50pt (56/56pt usage-only), 3.0pt top inset")
+            check(abs(collapsed.minX - (756.0 - 61.5)) < 0.01 && abs(collapsed.maxX - (756.0 + 79.5)) < 0.01 && abs(collapsed.maxY - 990.0) < 0.01, "collapsed pill spans -61.5...+79.5pt around the cutout, 3.0pt down")
+            check(hitNormal.contains(CGPoint(x: midX + 76, y: islandRowY)) && !hitNormal.contains(CGPoint(x: midX - 76, y: islandRowY)), "pill hit area follows its longer right wing")
+            check(abs((993 - collapsed.midY) - 22.5) < 0.01, "collapsed pill is centered at 22.5pt (3.0...42.0pt)")
+            check(abs((993 - collapsed.minY) - 42.0) < 0.01 && abs((993 - collapsed.maxY) - 3.0) < 0.01, "collapsed pill spans 3.0...42.0pt below the screen top, enveloping the 40pt camera cutout")
+            check((993 - collapsed.minY) >= 40.0 && (993 - collapsed.minY) >= 39.5 + 2.5 - 0.01, "pill clears both safeAreaTop (40pt) and the 39.5pt idle MenuBarAgent mask by +2.5pt")
             let usagePill = geo.collapsedPrimarySize(presentationStyle: .floatingPill, usageOnly: true)
-            check(abs(usagePill.width - 151) < 0.01 && abs(usagePill.height - 33) < 0.01, "usage-only pill is symmetric 151 x 33pt")
+            check(abs(usagePill.width - 171) < 0.01 && abs(usagePill.height - 39) < 0.01, "usage-only pill is symmetric 171 x 39pt")
             check(DynamicIslandGeometry.primaryOffsetX(leftWing: DynamicIslandGeometry.primaryLeftWingUsage, rightWing: DynamicIslandGeometry.primaryRightWingUsage) == 0, "usage-only pill sits dead-center over the camera cutout")
             check(geo.fixedCanvasRect().maxY == 993, "canvas flush with screen top")
             check(abs(PaletteConfig.defaultLight.glassOpacity - 0.42) < 0.001 && abs(PaletteConfig.defaultDark.glassOpacity - 0.50) < 0.001, "crystal glass opacity defaults")
@@ -181,6 +183,19 @@ extension TokenisleTestRunner {
             check(!DynamicIslandGeometry.shouldShowDismissBackdrop(for: .collapsed), "dismiss backdrop is off when collapsed")
             check(!DynamicIslandGeometry.shouldShowDismissBackdrop(for: .hidden), "dismiss backdrop is off when hidden")
             check(!DynamicIslandGeometry.shouldShowDismissBackdrop(for: .completionAlert), "dismiss backdrop is off for completion banner")
+
+            check(OutsideDismissPolicy.shouldCollapseOnGlobalEvent(elapsedSinceOpen: 0.5, targetOwnerName: "Antigravity", pointInsideCard: true, hasOpenPopup: false),
+                  "outside click/tap on another app collapses even if stale cursor sits inside card")
+            check(OutsideDismissPolicy.shouldCollapseOnGlobalEvent(elapsedSinceOpen: 0.5, targetOwnerName: nil, pointInsideCard: false, hasOpenPopup: false),
+                  "outside click/tap with unknown owner collapses")
+            check(!OutsideDismissPolicy.shouldCollapseOnGlobalEvent(elapsedSinceOpen: 0.5, targetOwnerName: "MenuBarAgent", pointInsideCard: true, hasOpenPopup: false),
+                  "MenuBarAgent click inside card cutout area does not collapse")
+            check(OutsideDismissPolicy.shouldCollapseOnGlobalEvent(elapsedSinceOpen: 0.5, targetOwnerName: "MenuBarAgent", pointInsideCard: false, hasOpenPopup: false),
+                  "MenuBarAgent click outside card collapses")
+            check(!OutsideDismissPolicy.shouldCollapseOnGlobalEvent(elapsedSinceOpen: 0.1, targetOwnerName: "Finder", pointInsideCard: false, hasOpenPopup: false),
+                  "events within open grace window do not collapse")
+            check(!OutsideDismissPolicy.shouldCollapseOnGlobalEvent(elapsedSinceOpen: 0.5, targetOwnerName: "Finder", pointInsideCard: false, hasOpenPopup: true),
+                  "events while auxiliary popup is open do not collapse")
         }
 
         // 8. Hover keep-alive region (card + collapsed trigger + the bridge between them)

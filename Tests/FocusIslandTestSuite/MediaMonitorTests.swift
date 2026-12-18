@@ -49,6 +49,8 @@ extension TokenisleTestRunner {
             check(fsOverlay.menuBarVisible && fsOverlay.nextFullscreenRevealed, "visible full-screen titlebar overlay keeps menu bar visible")
 
             check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: false, audioActive: true, captureActive: false) == .centerPrimary, "automatic claims center in full-screen when menu bar hidden")
+            check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: false, audioActive: true, captureActive: true) == .rightSecondaryCamera, "automatic yields to camera bubble in full-screen while mic/camera privacy pill is active")
+            check(SystemMediaMonitor.captureEndDebounceInterval > 0, "captureEndDebounceInterval holds yield briefly while privacy pill shrinks")
             check(SystemMediaMonitor.resolveSlot(override: .automatic, menuBarVisible: true, audioActive: true, captureActive: false) == .rightSecondaryMusic, "automatic yields to secondary bubble when menu bar appears")
             check(SystemMediaMonitor.resolveSlot(override: .alwaysYieldWhenMediaActive, menuBarVisible: false, audioActive: true, captureActive: false) == .rightSecondaryMusic, "alwaysYieldWhenMediaActive stays in bubble even in full-screen")
             check(SystemMediaMonitor.resolveSlot(override: .forceCenter, menuBarVisible: true, audioActive: true, captureActive: true) == .centerPrimary, "forceCenter always holds center")

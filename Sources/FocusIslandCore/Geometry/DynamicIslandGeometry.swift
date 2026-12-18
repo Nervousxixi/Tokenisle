@@ -269,25 +269,21 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         )
     }
 
-    /// Top edge where the system islands start (6pt). 35pt tall, so the pill spans 6...41pt below
-    /// the screen top (center 23.5pt, half a point under the system island row). Its bottom clears
-    /// the idle `MenuBarAgent` cutout mask (39.5pt, layer 26, above us) by 1.5pt, so the bottom
-    /// rim is never broken by that mask.
-    /// 33pt, 6.5...39.5pt: the same height and row as the system Music island, so the system's
-    /// cutout mask lies exactly inside the plain black pill (it has no rim to cut).
-    public static let primaryPillHeight: CGFloat = 33
-    /// Right beside the system Music island's width (133pt): 28 + 59 + 48 = 135pt on a 59pt
-    /// cutout. A short wing for the tag dot on the left, a longer one for the time on the right,
-    /// with matching breathing room inside both rounded caps.
-    public static let primaryLeftWing: CGFloat = 28
-    /// Usage-only mode shows a ring + platform logo on the left wing (`46pt`), matching the
-    /// `46pt` right wing so the pill sits dead-center over the camera cutout.
-    public static let primaryLeftWingUsage: CGFloat = 46
-    /// 28 + 59 + 46 = 133pt, the Music island's width (its own wings are 38.75 / 35.25pt, too
-    /// narrow on the right for the time, so this pill sits 11pt further right).
-    public static let primaryRightWing: CGFloat = 46
-    /// Usage-only mode shows only the percentage on the right wing (`46pt`), mirroring the left.
-    public static let primaryRightWingUsage: CGFloat = 46
+    /// 39pt tall, 3.0...42.0pt below the screen top (center 22.5pt): keeps the 3.0pt top inset
+    /// while trimming 1pt off the bottom edge, clearing macOS's 40.0pt safeAreaTop by +2.0pt and
+    /// the idle `MenuBarAgent` cutout mask (39.5pt) by +2.5pt inside the 45–46pt menu bar.
+    public static let primaryPillHeight: CGFloat = 39
+    /// Timer mode: 32 + 59 + 50 = 141pt on a 59pt cutout, proportioned for the r = 19pt capsule ends.
+    public static let primaryLeftWing: CGFloat = 32
+    /// Usage-only mode shows a ring + platform logo on the left wing (`56pt`), matching the
+    /// `56pt` right wing so the pill sits dead-center over the camera cutout (`171 x 38pt`) with
+    /// generous clearance outside the hover-swollen system cutout mask.
+    public static let primaryLeftWingUsage: CGFloat = 56
+    /// 32 + 59 + 50 = 141pt: 50pt right wing gives the time comfortable breathing room inside the
+    /// r = 19pt right cap while keeping the +9pt right offset.
+    public static let primaryRightWing: CGFloat = 50
+    /// Usage-only mode shows only the percentage on the right wing (`56pt`), mirroring the left.
+    public static let primaryRightWingUsage: CGFloat = 56
 
     public static func primaryLeftWing(usageOnly: Bool) -> CGFloat {
         usageOnly ? primaryLeftWingUsage : primaryLeftWing
@@ -353,7 +349,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         switch (showTimer, showUsage) {
         case (true, true): height = 150
         case (true, false): height = 124
-        default: height = 132
+        default: height = 142
         }
         let extra = presentationStyle == .legacyNotch ? legacyNotchTopClearance(safeAreaTop: safeAreaTop) : 0
         return CGSize(width: compactCardWidth, height: height + extra)
@@ -366,8 +362,8 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
     public static func clampedExpandedHeight(_ measured: CGFloat) -> CGFloat {
         min(max(measured.rounded(.up), expandedCardHeightRange.lowerBound), expandedCardHeightRange.upperBound)
     }
-    /// 6.5pt: the Music island's top edge; the 33pt pill is centered on the 23pt island row.
-    public static let primaryPillTopInset: CGFloat = 6.5
+    /// 3.0pt: top inset of the 39pt collapsed pill (`3.0...42.0pt`, center 22.5pt).
+    public static let primaryPillTopInset: CGFloat = 3.0
 
     public static let secondaryTopInset: CGFloat = 6.5
     public static let rightBubbleDiameter: CGFloat = 33
@@ -542,7 +538,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         visualState: IslandVisualState,
         slotMode: IslandSlotMode,
         panelSize: CGSize,
-        collapsedSize: CGSize = CGSize(width: 135, height: DynamicIslandGeometry.primaryPillHeight),
+        collapsedSize: CGSize = CGSize(width: 141, height: DynamicIslandGeometry.primaryPillHeight),
         primaryLeftWing: CGFloat = DynamicIslandGeometry.primaryLeftWing,
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
         yieldBubbleOffsetX: CGFloat? = nil,
@@ -608,7 +604,7 @@ public struct DynamicIslandGeometry: Equatable, Sendable {
         visualState: IslandVisualState,
         slotMode: IslandSlotMode,
         panelSize: CGSize,
-        collapsedSize: CGSize = CGSize(width: 135, height: DynamicIslandGeometry.primaryPillHeight),
+        collapsedSize: CGSize = CGSize(width: 141, height: DynamicIslandGeometry.primaryPillHeight),
         primaryLeftWing: CGFloat = DynamicIslandGeometry.primaryLeftWing,
         primaryRightWing: CGFloat = DynamicIslandGeometry.primaryRightWing,
         yieldBubbleOffsetX: CGFloat? = nil,
@@ -748,5 +744,30 @@ public enum IslandWindowLevelPolicy {
             canvasOffset: canvas,
             hitOffset: DynamicIslandGeometry.collapsedHitLayerOffset(for: slotMode)
         )
+    }
+}
+
+/// Pure decision rule for collapsing an open island card when a global mouse/touch event
+/// arrives for another process.
+public enum OutsideDismissPolicy {
+    public static let openGraceSeconds: TimeInterval = 0.22
+
+    /// Global monitors only receive events targeted at OTHER processes (never our own layer-27
+    /// card). So any outside event targeting another app collapses the card immediately even when
+    /// a touchscreen tap leaves `NSEvent.mouseLocation` stale inside the card rect. Only events
+    /// aimed at `MenuBarAgent` inside the card rect (cutout overlap), within the open grace
+    /// window, or while an auxiliary popover/menu is open are ignored.
+    public static func shouldCollapseOnGlobalEvent(
+        elapsedSinceOpen: TimeInterval,
+        targetOwnerName: String?,
+        systemIslandOwnerName: String = "MenuBarAgent",
+        pointInsideCard: Bool,
+        hasOpenPopup: Bool
+    ) -> Bool {
+        guard elapsedSinceOpen >= openGraceSeconds, !hasOpenPopup else { return false }
+        if targetOwnerName == systemIslandOwnerName && pointInsideCard {
+            return false
+        }
+        return true
     }
 }

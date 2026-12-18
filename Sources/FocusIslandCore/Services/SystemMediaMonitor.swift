@@ -101,6 +101,7 @@ public final class SystemMediaMonitor: ObservableObject {
     private var distributedObservers: [NSObjectProtocol] = []
     private var spaceObserver: NSObjectProtocol?
     private var pauseDebounceWorkItem: DispatchWorkItem?
+    private var captureEndDebounceWorkItem: DispatchWorkItem?
     private var fullscreenHideGraceWorkItem: DispatchWorkItem?
     private var pollTimer: Timer?
     private var currentPollInterval: TimeInterval = SystemMediaMonitor.pollInterval
@@ -169,6 +170,8 @@ public final class SystemMediaMonitor: ObservableObject {
         if suspended {
             pollTimer?.invalidate()
             pollTimer = nil
+            cancelPauseDebounce()
+            cancelCaptureEndDebounce()
             pendingProbeMode = nil
             pixelProbeTask?.cancel()
             pixelProbeTask = nil
@@ -192,6 +195,7 @@ public final class SystemMediaMonitor: ObservableObject {
         nowPlayingHelper?.stop()
         pollTimer?.invalidate()
         pauseDebounceWorkItem?.cancel()
+        captureEndDebounceWorkItem?.cancel()
         fullscreenHideGraceWorkItem?.cancel()
         notchFollowUpWorkItem?.cancel()
         pixelProbeTask?.cancel()
@@ -211,6 +215,7 @@ public final class SystemMediaMonitor: ObservableObject {
         pollTimer?.invalidate()
         pollTimer = nil
         cancelPauseDebounce()
+        cancelCaptureEndDebounce()
         fullscreenHideGraceWorkItem?.cancel()
         fullscreenHideGraceWorkItem = nil
         notchFollowUpWorkItem?.cancel()
@@ -380,7 +385,7 @@ public final class SystemMediaMonitor: ObservableObject {
             }
         case .automatic:
             if !menuBarVisible {
-                return .centerPrimary
+                return captureActive ? .rightSecondaryCamera : .centerPrimary
             }
             switch (audioActive, captureActive) {
             case (false, false): return .centerPrimary
@@ -650,7 +655,7 @@ public final class SystemMediaMonitor: ObservableObject {
             var outputRunning: Bool?
             if isFull {
                 captureRunning = SystemMediaMonitor.isAnyCameraRunning()
-                    || SystemMediaMonitor.isAudioDeviceRunning(input: true)
+                    || SystemMediaMonitor.isAnyInputAudioDeviceRunning()
                 outputRunning = SystemMediaMonitor.isAudioDeviceRunning(input: false)
             }
             let result = ProbeResult(
@@ -728,7 +733,22 @@ public final class SystemMediaMonitor: ObservableObject {
             explicitPlayerPlaying: explicitPlayerPlaying
         )
 
-        captureActive = newCapture
+        if newCapture {
+            cancelCaptureEndDebounce()
+            captureActive = true
+        } else if captureActive, captureEndDebounceWorkItem == nil {
+            let item = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.captureEndDebounceWorkItem = nil
+                self.captureActive = false
+                self.recomputeSlotMode()
+            }
+            captureEndDebounceWorkItem = item
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + Self.captureEndDebounceInterval,
+                execute: item
+            )
+        }
 
         if rawAudio {
             cancelPauseDebounce()
@@ -765,10 +785,17 @@ public final class SystemMediaMonitor: ObservableObject {
         }
     }
 
+    public static let captureEndDebounceInterval: TimeInterval = 1.8
+
     private func cancelPauseDebounce() {
         pauseDebounceWorkItem?.cancel()
         pauseDebounceWorkItem = nil
         pauseDebounceArmedState = nil
+    }
+
+    private func cancelCaptureEndDebounce() {
+        captureEndDebounceWorkItem?.cancel()
+        captureEndDebounceWorkItem = nil
     }
 
     private func recomputeSlotMode() {
@@ -1234,6 +1261,45 @@ public final class SystemMediaMonitor: ObservableObject {
         )
         let s2 = AudioObjectGetPropertyData(devID, &runAddr, 0, nil, &size, &isRunning)
         return s2 == noErr && isRunning != 0
+    }
+
+    private nonisolated static func isAnyInputAudioDeviceRunning() -> Bool {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else {
+            return isAudioDeviceRunning(input: true)
+        }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else {
+            return isAudioDeviceRunning(input: true)
+        }
+        for id in ids where id != 0 {
+            var streamsAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreams,
+                mScope: kAudioObjectPropertyScopeInput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var streamsSize: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &streamsAddr, 0, nil, &streamsSize) == noErr,
+                  streamsSize > 0 else { continue }
+            var isRunning: UInt32 = 0
+            var runSize = UInt32(MemoryLayout<UInt32>.size)
+            var runAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            if AudioObjectGetPropertyData(id, &runAddr, 0, nil, &runSize, &isRunning) == noErr,
+               isRunning != 0 {
+                return true
+            }
+        }
+        return false
     }
 
     private nonisolated static func isAnyCameraRunning() -> Bool {

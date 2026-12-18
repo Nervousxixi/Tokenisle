@@ -87,8 +87,12 @@ extension DynamicIslandPanelController {
         }
         scheduleCardUnmount(after: 0.45)
         syncDismissBackdrop()
-        // Back under the system island layer right away: the collapsed shape never overlaps it.
-        panel?.level = currentCollapsedVisualLevel
+        // When yielding to a side bubble, drop under the system island layer right away so we never
+        // cover it; when collapsing to centerPrimary, stay above the cutout mask until the 0.40s
+        // spring finishes so the shrinking card never slices behind it mid-flight.
+        if islandVM.slotMode != .centerPrimary {
+            panel?.level = currentCollapsedVisualLevel
+        }
         if wasAlert {
             timerStore.dismissCompletionInfo()
         }
@@ -159,6 +163,9 @@ extension DynamicIslandPanelController {
             }
             if self.islandVM.state != .compact && self.islandVM.mountCompactCard {
                 self.islandVM.mountCompactCard = false
+            }
+            if !self.islandVM.state.isCard {
+                self.panel?.level = self.currentCollapsedVisualLevel
             }
         }
         cardUnmountWorkItem = item
